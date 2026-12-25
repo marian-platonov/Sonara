@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang='en-US' xml:lang='en-US'>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sonara Documentation - Audio File Converter</title>
+<link rel="icon" href="images/sonara.ico" type="image/x-icon">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="site-header"></header>
+<script src="nav.js"></script>
+<script src="zoom.js" defer></script>
+<section id="audio_converter">
+<div class="container">
+<center><h1>Audio File Converter</h1></center>
+<div class="doc-meta">
+<span><strong>Last Updated Date:</strong> <span id="doc-last-updated"></span></span>
+<span><strong>Document Owner:</strong> Marian Platonov</span>
+<span><strong>Estimated Read Time:</strong> <span id="doc-read-time">&#128214; ...</span></span>
+</div>
+
+The Audio File Converter changes audio files from one format to another. Open <b>Tools</b> and click the <b>Audio File Converter</b> card.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/audio_converter.png' width="700" alt="Audio File Converter" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="how_to_use">How to use it</h4>
+<ol>
+<li>Choose the <b>Original format</b> - the format of the files you want to convert: <i>All audio formats</i>, MP3, WAV, FLAC, M4A / AAC, OGG (Vorbis), OPUS, WMA or AIFF.</li>
+<li>Choose <b>Convert to</b>: MP3, M4A (AAC), OGG (Vorbis), OPUS, FLAC or WAV. For the lossy targets also set the <b>Quality</b> (96 - 320 kbps).</li>
+<li>Click <b>Add files...</b> to pick files, or <b>Add folder...</b> to add every matching file of a folder. <b>Include subfolders</b> (on by default) also searches the folders inside it.</li>
+<li>Choose where the results go (see below) and click <b>Convert</b>.</li>
+</ol>
+The hint at the right of the buttons tells which file types are accepted, for example <i>Only WAV files (.wav, .wave) are added</i>. Files of another type are left out when you add them, and the message under the table tells how many were skipped.
+
+<h4 id="output">Where the converted files go</h4>
+<ul>
+<li>By default in the <b>converted</b> folder of the program. <b>Change folder...</b> picks another one and <b>Open folder</b> shows it.</li>
+<li>Tick <b>Save next to the original file</b> to save each result in the folder of its original instead.</li>
+<li>A file never replaces an existing one: when the name is taken, the new file is saved as <b>name (2).ext</b>.</li>
+</ul>
+Your choices (formats, quality, folder, subfolders) are remembered the next time you start Sonara.
+
+<h4 id="rules">Rules and status</h4>
+<ul>
+<li>The original and the target format cannot be the same. If you try, Sonara asks you to pick a different <i>Convert to</i> format.</li>
+<li>With <i>All audio formats</i>, a file that already has the target format gets the status <b>Skipped</b> - there is nothing to convert.</li>
+<li>The other statuses (Queued, Converting, Done, Warning, Error, Cancelled), the buttons <b>Stop</b>, <b>Retry failed</b>, <b>Remove selected</b>, <b>Clear finished</b> and <b>Clear all</b>, the <b>Details</b> window and the right-click menu work as in the <a href="audio_extractor.html#status">Audio Extractor</a>.</li>
+</ul>
+<div class="callout">Converting a lossy file (for example MP3) to another lossy format loses some quality, and converting it to FLAC or WAV does not bring the lost quality back. For the best result convert from a lossless original.</div>
+
+Problems? See <a href="troubleshooting.html#converter">Troubleshooting - Audio File Converter</a>.
+
+</div>
+</section>
+<footer>
+<div class="container">
+<p>&copy; <span id="year"></span> Sonara. All rights reserved.</p>
+</div>
+</footer>
+<script>
+document.getElementById("year").textContent = new Date().getFullYear();
+document.getElementById("doc-last-updated").textContent = new Date(document.lastModified)
+    .toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+var pageSections = document.querySelectorAll("body > section");
+var pageText = Array.prototype.map.call(pageSections, function (section) {
+    return section.innerText || section.textContent || "";
+}).join(" ");
+var wordCount = pageText.trim().split(/\s+/).filter(Boolean).length;
+var readTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
+document.getElementById("doc-read-time").textContent = "\uD83D\uDCD6 " + readTimeMinutes + " min";
+</script>
+</body>
+</html>

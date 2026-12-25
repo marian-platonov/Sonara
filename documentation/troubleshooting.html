@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang='en-US' xml:lang='en-US'>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sonara Documentation - Troubleshooting</title>
+<link rel="icon" href="images/sonara.ico" type="image/x-icon">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="site-header"></header>
+<script src="nav.js"></script>
+<script src="zoom.js" defer></script>
+<section id="troubleshooting">
+<div class="container">
+<center><h1>Troubleshooting</h1></center>
+<div class="doc-meta">
+<span><strong>Last Updated Date:</strong> <span id="doc-last-updated"></span></span>
+<span><strong>Document Owner:</strong> Marian Platonov</span>
+<span><strong>Estimated Read Time:</strong> <span id="doc-read-time">&#128214; ...</span></span>
+</div>
+
+<div class="callout-blue">Most problems are explained in the <b>log file</b>. Before you look anywhere else, open <a href="#logs">the log</a>.</div>
+
+<ul>
+<li><a href="#logs">The log file</a></li>
+<li><a href="#start">Sonara does not start / a library is missing</a></li>
+<li><a href="#no_sound">No sound</a></li>
+<li><a href="#m4a">M4A / AAC does not play</a></li>
+<li><a href="#playlist_lost">The playlist or the settings are not remembered</a></li>
+<li><a href="#lyrics">Lyrics are not found</a></li>
+<li><a href="#performance">Visualizations are choppy</a></li>
+<li><a href="#help_not_opening">Help does not open</a></li>
+<li><a href="#extractor">Audio Extractor problems</a></li>
+<li><a href="#converter">Audio File Converter problems</a></li>
+<li><a href="#reset">Start again from the default settings</a></li>
+</ul>
+
+<h4 id="logs">The log file</h4>
+Sonara writes a detailed trace to the <b>logs</b> folder next to the program, one file per month, for example <b>logs\2026-12_music_player.log</b>. The exact path of the current file is shown in <a href="settings.html#file_locations">Settings - Current file locations</a>.
+<ul>
+<li>It records the start-up details (Python, Windows and library versions, the audio mixer and the loaded settings).</li>
+<li>It records what you do (play, pause, stop, next, adding or removing tracks, visualization changes, lyrics, settings) and every status-bar message.</li>
+<li>Every error is written with its full stack trace, including unexpected errors inside the interface.</li>
+<li>A log is rolled over at 25 MB and the last 3 files are kept.</li>
+</ul>
+Search the file for <b>[ERROR]</b> and <b>[WARNING]</b>. When you report a problem, attach this file.
+
+<h4 id="start">Sonara does not start / a library is missing</h4>
+<b>Symptom:</b> Nothing happens, or a console message such as <i>ModuleNotFoundError: No module named 'customtkinter'</i> appears.<br>
+<b>Possible causes and solutions:</b>
+<ul>
+<li>A required library is not installed. Run <b>pip install -r requirements.txt</b> or start Sonara with <b>python launcher.py</b>, which tells you what is missing and offers to install it.</li>
+<li><b>pip</b> belongs to a different Python than the one that runs Sonara. Use <b>python -m pip install -r requirements.txt</b> with the same <b>python</b> that you use to start the program.</li>
+<li>Python is too old. Check with <b>python --version</b> and install Python 3.11 or newer.</li>
+</ul>
+
+
+<h4 id="no_sound">No sound</h4>
+<b>Symptom:</b> The track appears to play (the progress bar moves, the visualization moves) but nothing is heard, or an audio device error is shown.<br>
+<b>Possible causes and solutions:</b>
+<ul>
+<li>Check the volume slider in Sonara, the Windows volume mixer, and that the right output device is selected in Windows.</li>
+<li>Another program has taken the audio device exclusively. Close it and press Play again.</li>
+<li>The audio device was plugged in or removed after Sonara was started. Restart Sonara.</li>
+<li>Search the log for <b>mixer</b>: the start-up lines show whether the audio mixer could be initialised.</li>
+</ul>
+
+
+<h4 id="m4a">M4A / AAC does not play</h4>
+<b>Symptom:</b> M4A or AAC tracks are added but fail with an error when played.<br>
+<b>Possible causes and solutions:</b>
+<ul>
+<li>These formats are decoded by <b>PyAV</b> (the <b>av</b> package). Install it with <b>pip install av</b> and restart Sonara.</li>
+<li>The file is damaged or uses a protected (DRM) format. Try it in another player, or convert it with the <a href='audio_converter.html'>Audio File Converter</a>.</li>
+<li>The first play of an M4A / AAC file takes a moment because it is decoded into a temporary WAV first - this is normal.</li>
+</ul>
+
+
+<h4 id="playlist_lost">The playlist or the settings are not remembered</h4>
+<b>Symptom:</b> After a restart the playlist is empty or the settings are back to their defaults.<br>
+<b>Possible causes and solutions:</b>
+<ul>
+<li><b>Auto-load playlist on startup</b> is off in Settings. Turn it on and click <b>Apply Settings</b>.</li>
+<li>You changed the <i>Save directory for settings and playlist</i>. Sonara looks for the files in the folder that is shown under <i>Current file locations</i>.</li>
+<li>The folder is not writable (for example Program Files or a read-only drive). Choose another folder in Settings.</li>
+<li>The tracks were moved or renamed. They stay in the playlist but cannot be played - add them again.</li>
+</ul>
+
+
+<h4 id="lyrics">Lyrics are not found</h4>
+<b>Symptom:</b> The lyrics panel says <i>No lyrics file found</i>, or the status bar says <i>Lyrics not found online</i>.<br>
+<b>Possible causes and solutions:</b>
+<ul>
+<li>Lyrics are read from <b>lyrics\&lt;track file name&gt;.lrc</b> next to the program. The name must be the same as the track, without the audio extension.</li>
+<li><b>Fetch Lyrics</b> needs an internet connection and finds songs by artist and title. Name your files <b>Artist - Title</b> so Sonara can split them. Not every song is available online.</li>
+<li>A firewall or proxy blocks <b>api.lyrics.ovh</b>. Allow HTTPS access to this host, or put the .lrc file in the lyrics folder yourself.</li>
+</ul>
+
+
+<h4 id="performance">Visualizations are choppy</h4>
+<b>Symptom:</b> The animation stutters, especially in Full Screen, or the whole window feels slow.<br>
+<b>Possible causes and solutions:</b>
+<ul>
+<li>Visualizations are drawn by the CPU. Use a smaller window or leave Full Screen.</li>
+<li>Use a lighter visualization: Waveform, Bars, Spectrum or Matrix. Solar system, Space, Rain and Bubbles are the heaviest.</li>
+<li>Close other programs that use a lot of CPU.</li>
+<li>Set a lighter <b>Default Visualization</b> in Settings.</li>
+</ul>
+
+
+<h4 id="help_not_opening">Help does not open</h4>
+<b>Symptom:</b> Clicking <b>Help</b> or pressing <b>F1</b> shows <i>Documentation not found</i> or <i>Could not open the documentation</i> in the status bar.<br>
+<b>Possible causes and solutions:</b>
+<ul>
+<li>The <b>documentation</b> folder must be next to <b>music_player.py</b>. The status bar message shows the path that was expected. Copy the folder back if it was moved or deleted.</li>
+<li>Windows has no default web browser set. Set one under <i>Settings - Apps - Default apps</i>.</li>
+<li>You can always open <b>documentation\home.html</b> by double-clicking it.</li>
+</ul>
+
+
+<h4 id="extractor">Audio Extractor problems</h4>
+<table>
+<thead><tr><th>Problem</th><th>Cause and solution</th></tr></thead>
+<tbody>
+<tr><td><b>HTTP Error 403: Forbidden</b> or <i>unable to download video data</i> on a YouTube link</td><td>YouTube sometimes refuses a download that works a moment later. Sonara retries automatically. If it still fails, click <b>Retry failed</b> after a minute, and update yt-dlp: <b>pip install -U yt-dlp yt-dlp-ejs</b>.</td></tr>
+<tr><td>A note that no JavaScript runtime was found</td><td>Install <a href="https://nodejs.org/" style="color:#4a9eff;text-decoration:none;" target="_blank" rel="noopener noreferrer">Node.js</a> and restart Sonara. Without it some YouTube formats are unavailable.</td></tr>
+<tr><td>A link that used to work no longer does</td><td>Web sites change often. Update yt-dlp: <b>pip install -U yt-dlp yt-dlp-ejs</b> and restart Sonara.</td></tr>
+<tr><td><i>Sign in to confirm you are not a bot</i>, a private or age-restricted video</td><td>The video needs a signed-in account and cannot be downloaded by Sonara.</td></tr>
+<tr><td>A local file has the status <b>Error</b></td><td>Open <b>Details</b>. The file may be damaged, have no audio track, or use a format PyAV cannot read.</td></tr>
+<tr><td>I cannot find the file after <b>Done</b></td><td>Use <b>Open folder</b> or the right-click menu <b>Show in folder</b>. The folder is the one set in <a href='settings.html#file_locations'>Settings</a>, not the converter folder.</td></tr>
+<tr><td>Items stay in <b>Queued</b></td><td>Click <b>Extract audio</b> - adding items only fills the list.</td></tr>
+</tbody>
+</table>
+
+
+<h4 id="converter">Audio File Converter problems</h4>
+<table>
+<thead><tr><th>Problem</th><th>Cause and solution</th></tr></thead>
+<tbody>
+<tr><td>Fewer files than expected were added</td><td>Only files of the chosen <b>Original format</b> are added. Choose <i>All audio formats</i> or the right format. For folders, tick <b>Include subfolders</b>.</td></tr>
+<tr><td><i>The original and the target format are the same</i> when clicking Convert</td><td>Pick a different <b>Convert to</b> format.</td></tr>
+<tr><td>Status <b>Skipped</b></td><td>The file already has the target format. Nothing was changed.</td></tr>
+<tr><td>Status <b>Error</b> for one file</td><td>Open <b>Details</b>. The file is probably damaged, protected or empty. The other files are still converted.</td></tr>
+<tr><td>The converted file is not where I expect it</td><td>Look at the line under the format boxes: it shows the output folder, or says the files are saved next to the originals. <b>Open folder</b> opens it.</td></tr>
+<tr><td>The result sounds worse than the original</td><td>Converting from one lossy format to another loses quality. Use a higher <b>Quality</b> or a lossless target (FLAC or WAV), and convert from the original when you can.</td></tr>
+</tbody>
+</table>
+
+
+<h4 id="reset">Start again from the default settings</h4>
+<ol>
+<li>Close Sonara.</li>
+<li>Rename or delete <b>settings.json</b> (and <b>playlist.json</b> if you also want an empty playlist) in the folder shown under <i>Current file locations</i>.</li>
+<li>Start Sonara again.</li>
+</ol>
+<div class="callout-blue">Reporting a problem? Include the Sonara version (About tab), what you did, the message shown in the status bar, and the current file from the <b>logs</b> folder.</div>
+
+
+</div>
+</section>
+<footer>
+<div class="container">
+<p>&copy; <span id="year"></span> Sonara. All rights reserved.</p>
+</div>
+</footer>
+<script>
+document.getElementById("year").textContent = new Date().getFullYear();
+document.getElementById("doc-last-updated").textContent = new Date(document.lastModified)
+    .toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+var pageSections = document.querySelectorAll("body > section");
+var pageText = Array.prototype.map.call(pageSections, function (section) {
+    return section.innerText || section.textContent || "";
+}).join(" ");
+var wordCount = pageText.trim().split(/\s+/).filter(Boolean).length;
+var readTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
+document.getElementById("doc-read-time").textContent = "\uD83D\uDCD6 " + readTimeMinutes + " min";
+</script>
+</body>
+</html>

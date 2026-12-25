@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang='en-US' xml:lang='en-US'>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sonara Documentation - Audio Extractor</title>
+<link rel="icon" href="images/sonara.ico" type="image/x-icon">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="site-header"></header>
+<script src="nav.js"></script>
+<script src="zoom.js" defer></script>
+<section id="audio_extractor">
+<div class="container">
+<center><h1>Audio Extractor</h1></center>
+<div class="doc-meta">
+<span><strong>Last Updated Date:</strong> <span id="doc-last-updated"></span></span>
+<span><strong>Document Owner:</strong> Marian Platonov</span>
+<span><strong>Estimated Read Time:</strong> <span id="doc-read-time">&#128214; ...</span></span>
+</div>
+
+The Audio Extractor saves the sound of <b>video files</b>, <b>audio files</b> and <b>web links</b> (for example YouTube) as an audio file. Open <b>Tools</b> and click the <b>Audio Extractor</b> card.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/audio_extractor.png' width="700" alt="Audio Extractor" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="how_to_use">How to use it</h4>
+<ol>
+<li>Type or paste file paths or web links into the box, <b>one per line</b>, and click <b>Add to list</b> - or click <b>Browse files...</b> to pick video or audio files (mp4, mkv, avi, mov, webm, flv, wmv, m4v, mpg, mp3, wav and more).</li>
+<li>Choose the <b>Format</b> (MP3, M4A (AAC), OGG (Vorbis), OPUS, FLAC or WAV) and, for the lossy formats, the <b>Quality</b> (96 - 320 kbps). FLAC and WAV are lossless and have no quality setting.</li>
+<li>Click <b>Extract audio</b>. The items are processed one after the other and their status is updated in the table.</li>
+<li>Click <b>Open folder</b> to see the results. The output folder is shown next to it and is changed in <a href="settings.html#file_locations">Settings</a>.</li>
+</ol>
+<div class="callout-blue">Web links need an internet connection. A JavaScript runtime (<b>Node.js</b>) is recommended for YouTube: without it some formats may be unavailable and the item log says so. Local files never need the internet.</div>
+
+A file never replaces an existing one: when the name is taken, the new file is saved as <b>name (2).ext</b>.
+
+<h4 id="status">Status of an item</h4>
+<table>
+<thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Queued</td><td>Waiting to be processed</td></tr>
+<tr><td>Downloading</td><td>A web link is being downloaded</td></tr>
+<tr><td>Converting</td><td>The audio is being written in the chosen format</td></tr>
+<tr><td>Done</td><td>Finished. The <i>Saved to</i> column shows the new file</td></tr>
+<tr><td>Warning</td><td>Finished, but something was not perfect. Open <b>Details</b> to read the note</td></tr>
+<tr><td>Error</td><td>Failed. Open <b>Details</b> to see why</td></tr>
+<tr><td>Cancelled</td><td>Stopped with the <b>Stop</b> button</td></tr>
+</tbody>
+</table>
+
+
+<h4 id="buttons">Buttons under the table</h4>
+<table>
+<thead><tr><th>Button</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Extract audio</td><td>Starts processing the queued items</td></tr>
+<tr><td>Stop</td><td>Stops processing; the item that is being processed is cancelled</td></tr>
+<tr><td>Retry failed</td><td>Puts the items that ended in Error or Cancelled back in the queue and starts again</td></tr>
+<tr><td>Remove selected</td><td>Removes the selected rows from the list</td></tr>
+<tr><td>Clear finished</td><td>Removes the rows that are finished</td></tr>
+<tr><td>Clear all</td><td>Empties the list</td></tr>
+</tbody>
+</table>
+
+
+<h4 id="right_click">Right-click menu</h4>
+Right-click a row:
+<ul>
+<li><b>Details</b> - a window with every step the item went through (the same as the <b>Details</b> link of the row)</li>
+<li><b>Show in folder</b> - opens Explorer on the saved file</li>
+<li><b>Copy source</b> - copies the file path or link to the clipboard</li>
+<li><b>Retry</b> - queues the item again</li>
+<li><b>Remove from list</b></li>
+</ul>
+Problems? See <a href="troubleshooting.html#extractor">Troubleshooting - Audio Extractor</a>.
+
+</div>
+</section>
+<footer>
+<div class="container">
+<p>&copy; <span id="year"></span> Sonara. All rights reserved.</p>
+</div>
+</footer>
+<script>
+document.getElementById("year").textContent = new Date().getFullYear();
+document.getElementById("doc-last-updated").textContent = new Date(document.lastModified)
+    .toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+var pageSections = document.querySelectorAll("body > section");
+var pageText = Array.prototype.map.call(pageSections, function (section) {
+    return section.innerText || section.textContent || "";
+}).join(" ");
+var wordCount = pageText.trim().split(/\s+/).filter(Boolean).length;
+var readTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
+document.getElementById("doc-read-time").textContent = "\uD83D\uDCD6 " + readTimeMinutes + " min";
+</script>
+</body>
+</html>

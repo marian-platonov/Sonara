@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang='en-US' xml:lang='en-US'>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sonara Documentation - Visualizations</title>
+<link rel="icon" href="images/sonara.ico" type="image/x-icon">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="site-header"></header>
+<script src="nav.js"></script>
+<script src="zoom.js" defer></script>
+<section id="visualizations">
+<div class="container">
+<center><h1>Visualizations</h1></center>
+<div class="doc-meta">
+<span><strong>Last Updated Date:</strong> <span id="doc-last-updated"></span></span>
+<span><strong>Document Owner:</strong> Marian Platonov</span>
+<span><strong>Estimated Read Time:</strong> <span id="doc-read-time">&#128214; ...</span></span>
+</div>
+
+Sonara has ten visualizations. Select one in the <b>Visualization</b> list on the Player tab, or choose the start-up one under <a href="settings.html#general">Settings</a>. The first five follow the real audio of the song that is playing.
+<div class="callout-blue">Visualizations are drawn by the CPU. If the picture is choppy on a slow computer, use a smaller window, avoid Full Screen, or pick a lighter one such as Waveform, Bars or Matrix. See <a href="troubleshooting.html#performance">Troubleshooting</a>.</div>
+
+<h4 id="waveform">Waveform</h4>
+A classic oscilloscope line of the sound wave.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_waveform.png' width="700" alt="Waveform" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="amplitude">Amplitude</h4>
+Real-time bars showing how loud the song is moment by moment (computed with a Hilbert transform).
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_amplitude.png' width="700" alt="Amplitude" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="spectrum">Spectrum</h4>
+Frequency bars: bass on the left, treble on the right.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_spectrum.png' width="700" alt="Spectrum" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="bars">Bars</h4>
+Mirrored frequency bars growing up and down from the centre line.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_bars.png' width="700" alt="Bars" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="earth">Solar system</h4>
+The Sun stands in the centre with a granulated, slowly turning surface, sunspots, a glow, animated rays and arches of plasma (solar flares) that rise from its surface. The planets orbit it, <b>starting where they really are today</b>, and the Moon orbits the Earth. Faint rings mark the orbits and a nebula fills the background.
+<br><br>
+Only the <b>Earth</b> has coloured beams: they follow the music, and while a song plays small white music notes rise along the beams and fade away.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_earth.png' width="700" alt="Solar system" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="equalizer">Equalizer</h4>
+A dynamic rainbow music-bar equalizer.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_equalizer.png' width="700" alt="Equalizer" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="matrix">Matrix</h4>
+Falling green digital rain.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_matrix.png' width="700" alt="Matrix" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="bubbles">Bubbles</h4>
+Transparent water bubbles float up and pulse with the music. Every now and then one pops in a burst of droplets, and a new one takes its place.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_bubbles.png' width="700" alt="Bubbles" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="space">Space</h4>
+Hyperspace: you fly through a starfield past planets, spiral galaxies and black holes.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_space.png' width="700" alt="Space" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="rain">Rain</h4>
+Raindrops on a window at night: beads of water, and drops that slide down and leave trails.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_rain.png' width="700" alt="Rain" class="responsive">
+</label>
+</div>
+</center>
+
+
+
+</div>
+</section>
+<footer>
+<div class="container">
+<p>&copy; <span id="year"></span> Sonara. All rights reserved.</p>
+</div>
+</footer>
+<script>
+document.getElementById("year").textContent = new Date().getFullYear();
+document.getElementById("doc-last-updated").textContent = new Date(document.lastModified)
+    .toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+var pageSections = document.querySelectorAll("body > section");
+var pageText = Array.prototype.map.call(pageSections, function (section) {
+    return section.innerText || section.textContent || "";
+}).join(" ");
+var wordCount = pageText.trim().split(/\s+/).filter(Boolean).length;
+var readTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
+document.getElementById("doc-read-time").textContent = "\uD83D\uDCD6 " + readTimeMinutes + " min";
+</script>
+</body>
+</html>

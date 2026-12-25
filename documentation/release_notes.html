@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang='en-US' xml:lang='en-US'>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sonara Documentation - Release Notes</title>
+<link rel="icon" href="images/sonara.ico" type="image/x-icon">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="site-header"></header>
+<script src="nav.js"></script>
+<script src="zoom.js" defer></script>
+<section id="release_notes">
+<div class="container">
+<center><h1>Sonara Release Notes</h1></center>
+<div class="doc-meta">
+<span><strong>Last Updated Date:</strong> <span id="doc-last-updated"></span></span>
+<span><strong>Document Owner:</strong> Marian Platonov</span>
+<span><strong>Estimated Read Time:</strong> <span id="doc-read-time">&#128214; ...</span></span>
+</div>
+</div>
+</section>
+
+<!--
+HOW TO ADD A NEW VERSION
+1. Copy the whole <section id="vX.Y"> ... </section> block of the newest version below.
+2. Paste it ABOVE the newest version (newest version first), then change the id, the <h2> and the list items.
+3. Keep the three headings: What's New, Improvements, Bug Fixes. Write "None in this version." if a heading has no entries.
+4. Update the version number in the About tab (music_player.py) if it changed.
+Link a new feature to its documentation page with: <a href="page.html#anchor" style="text-decoration:none;"><b>Feature name</b></a>
+-->
+
+<section id="v1.0">
+<div class="container">
+<h2>v1.0</h2>
+<h4>What's New</h4>
+<ul>
+<li><b>Player</b></li>
+<ul>
+<li><a href="player.html#playback" style="text-decoration:none;"><b>Playback controls</b></a><br>Play, pause, stop, previous, next, shuffle, repeat, volume and a progress bar you can click or drag to jump to any position. MP3, WAV, OGG, FLAC, AIFF, M4A and AAC files are supported (M4A / AAC are decoded with PyAV).</li>
+<li><a href="player.html#playlist" style="text-decoration:none;"><b>Playlist</b></a><br>Add files or whole folders, search songs while you type, select several tracks with Ctrl+Click, Shift+Click or Ctrl+A, and remove them with the Delete key. The playlist is saved automatically and loaded at start-up.</li>
+<li><a href="player.html#right_click_menu" style="text-decoration:none;"><b>Playlist right-click menu</b></a><br>Remove selected, Track information (for the playing or paused track), Add Files, Add Folder and Clear All, with colour icons. It also opens with Shift+F10 or the Menu key.</li>
+<li><a href="player.html#lyrics" style="text-decoration:none;"><b>Lyrics</b></a><br>Shows the lyrics of the current track from an .lrc file in the lyrics folder, or fetches them from the internet with <b>Fetch Lyrics</b>.</li>
+<li><a href="player.html#track_information" style="text-decoration:none;"><b>Track information tab</b></a><br>Details about the playing track (file name, location, size, duration, sample rate, format, status) and about the playlist.</li>
+</ul>
+<li><b>Visualizations</b></li>
+<ul>
+<li><a href="visualizations.html" style="text-decoration:none;"><b>Ten visualizations</b></a><br>Waveform, Amplitude, Spectrum, Bars, Solar system, Equalizer, Matrix, Bubbles, Space and Rain. The first five follow the real audio of the song. A Full Screen mode expands the picture to the whole screen.</li>
+<li><a href="visualizations.html#earth" style="text-decoration:none;"><b>Solar system</b></a><br>A turning, fiery Sun with rays and solar flares, planets that start where they really are today, the Moon orbiting the Earth, and music beams and rising white music notes on the Earth.</li>
+<li><a href="visualizations.html#bubbles" style="text-decoration:none;"><b>Bubbles</b></a><br>Transparent water bubbles that pulse with the music and now and then pop in a burst of droplets.</li>
+</ul>
+<li><b>Tools</b></li>
+<ul>
+<li><a href="audio_extractor.html" style="text-decoration:none;"><b>Audio Extractor</b></a><br>Saves the audio of video files, audio files or web links (for example YouTube) as MP3, M4A (AAC), OGG (Vorbis), OPUS, FLAC or WAV, with a status table, a details window for every item and a right-click menu.</li>
+<li><a href="audio_converter.html" style="text-decoration:none;"><b>Audio File Converter</b></a><br>Converts audio files, or a whole folder with optional subfolders, from a chosen original format (or all formats) to MP3, M4A (AAC), OGG (Vorbis), OPUS, FLAC or WAV. The results go to a folder of your choice or next to the originals.</li>
+</ul>
+<li><b>Settings and help</b></li>
+<ul>
+<li><a href="settings.html" style="text-decoration:none;"><b>Settings</b></a><br>Dark, Light or System appearance, default visualization, start the window Normal, Maximized or Minimized, auto-advance, shuffle, repeat, file locations and playlist backup.</li>
+<li><a href="home.html#help_button" style="text-decoration:none;"><b>Help button and documentation</b></a><br>A round <b>?</b> button (or F1) opens this documentation in your web browser on the page that matches the tab you are on.</li>
+<li><a href="troubleshooting.html#logs" style="text-decoration:none;"><b>Log file</b></a><br>A detailed log with one file per month is written to the logs folder, with every action, status message and error stack trace.</li>
+</ul>
+</ul>
+<h4>Improvements</h4>
+<ul>
+<li>None in this version.</li>
+</ul>
+<h4>Bug Fixes</h4>
+<ul>
+<li>None in this version.</li>
+</ul>
+</div>
+</section>
+
+<footer>
+<div class="container">
+<p>&copy; <span id="year"></span> Sonara. All rights reserved.</p>
+</div>
+</footer>
+<script>
+document.getElementById("year").textContent = new Date().getFullYear();
+document.getElementById("doc-last-updated").textContent = new Date(document.lastModified)
+    .toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+var pageSections = document.querySelectorAll("body > section");
+var pageText = Array.prototype.map.call(pageSections, function (section) {
+    return section.innerText || section.textContent || "";
+}).join(" ");
+var wordCount = pageText.trim().split(/\s+/).filter(Boolean).length;
+var readTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
+document.getElementById("doc-read-time").textContent = "\uD83D\uDCD6 " + readTimeMinutes + " min";
+</script>
+</body>
+</html>

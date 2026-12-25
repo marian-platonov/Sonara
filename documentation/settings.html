@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang='en-US' xml:lang='en-US'>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sonara Documentation - Settings</title>
+<link rel="icon" href="images/sonara.ico" type="image/x-icon">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="site-header"></header>
+<script src="nav.js"></script>
+<script src="zoom.js" defer></script>
+<section id="settings">
+<div class="container">
+<center><h1>Settings</h1></center>
+<div class="doc-meta">
+<span><strong>Last Updated Date:</strong> <span id="doc-last-updated"></span></span>
+<span><strong>Document Owner:</strong> Marian Platonov</span>
+<span><strong>Estimated Read Time:</strong> <span id="doc-read-time">&#128214; ...</span></span>
+</div>
+
+Open the <b>Settings</b> tab, change what you need and click <b>Apply Settings</b> at the bottom. Settings are stored in <b>settings.json</b>.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/settings.png' width="700" alt="Settings tab" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="general">General</h4>
+<table>
+<thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Appearance Mode</td><td><b>Dark</b>, <b>Light</b> or <b>System</b> (follows Windows)</td></tr>
+<tr><td>Default Visualization</td><td>The visualization shown when Sonara starts</td></tr>
+<tr><td>Open the app</td><td>Start the window <b>Normal</b>, <b>Maximized</b> or <b>Minimized</b></td></tr>
+<tr><td>Auto-advance to next track</td><td>Start the next track when one ends</td></tr>
+<tr><td>Shuffle mode</td><td>Play the playlist in random order</td></tr>
+<tr><td>Repeat current track</td><td>Play the same track again when it ends</td></tr>
+<tr><td>Auto-load playlist on startup</td><td>Save the playlist automatically and load it the next time Sonara starts</td></tr>
+</tbody>
+</table>
+
+The same window in the <b>Light</b> appearance:
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/player_light.png' width="560" alt="Player tab in Light mode" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="file_locations">File Locations</h4>
+<ul>
+<li><b>Save directory for settings and playlist</b> - where <b>settings.json</b> and <b>playlist.json</b> are kept. <b>Browse</b> picks another folder, <b>Reset to Default</b> returns to the folder of the program.</li>
+<li><b>Audio Extractor saves extracted audio in</b> - the output folder of the <a href="audio_extractor.html">Audio Extractor</a> (default: the <b>downloads</b> folder). The Audio File Converter has its own folder, chosen inside that tool.</li>
+<li><b>Current file locations</b> - the full paths of the settings file, the playlist file and the current log file. Attach the log when you report a problem.</li>
+</ul>
+
+<h4 id="playlist_management">Playlist Management</h4>
+<table>
+<thead><tr><th>Button</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Save Playlist Now</td><td>Writes the playlist to playlist.json immediately</td></tr>
+<tr><td>Reload Playlist</td><td>Loads the playlist from the saved file</td></tr>
+<tr><td>Clear Saved Playlist</td><td>Deletes the saved playlist file (the playlist on screen stays until you change it)</td></tr>
+</tbody>
+</table>
+
+<div class="callout"><b>Tip:</b> to start from scratch, close Sonara, delete <b>settings.json</b> and <b>playlist.json</b>, and start it again. Every setting returns to its default.</div>
+
+
+</div>
+</section>
+<footer>
+<div class="container">
+<p>&copy; <span id="year"></span> Sonara. All rights reserved.</p>
+</div>
+</footer>
+<script>
+document.getElementById("year").textContent = new Date().getFullYear();
+document.getElementById("doc-last-updated").textContent = new Date(document.lastModified)
+    .toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+var pageSections = document.querySelectorAll("body > section");
+var pageText = Array.prototype.map.call(pageSections, function (section) {
+    return section.innerText || section.textContent || "";
+}).join(" ");
+var wordCount = pageText.trim().split(/\s+/).filter(Boolean).length;
+var readTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
+document.getElementById("doc-read-time").textContent = "\uD83D\uDCD6 " + readTimeMinutes + " min";
+</script>
+</body>
+</html>

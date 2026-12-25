@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang='en-US' xml:lang='en-US'>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sonara Documentation - Sonara Documentation</title>
+<link rel="icon" href="images/sonara.ico" type="image/x-icon">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="site-header"></header>
+<script src="nav.js"></script>
+<script src="zoom.js" defer></script>
+<section id="home">
+<div class="container">
+<center><h1>Sonara Documentation</h1></center>
+<div class="doc-meta">
+<span><strong>Last Updated Date:</strong> <span id="doc-last-updated"></span></span>
+<span><strong>Document Owner:</strong> Marian Platonov</span>
+<span><strong>Estimated Read Time:</strong> <span id="doc-read-time">&#128214; ...</span></span>
+</div>
+
+<div class="callout-blue">Press <b>F1</b> or click the round <b>?</b> <b>Help</b> button at the top right of Sonara at any time to open the page of this documentation that describes the tab you are on.</div>
+
+<h4 id="what_is_sonara">What is Sonara</h4>
+Sonara is a desktop music player for Windows with live visualizations that move with the song that is playing. Besides playing music it has two built-in tools: an <b>Audio Extractor</b> (saves the sound of video files or web links as an audio file) and an <b>Audio File Converter</b> (converts audio files from one format to another).
+<br><br>
+It is written in Python with <a href="https://customtkinter.tomschimansky.com/" style="color:#4a9eff;text-decoration:none;" target="_blank" rel="noopener noreferrer">customtkinter</a>, <a href="https://www.pygame.org/" style="color:#4a9eff;text-decoration:none;" target="_blank" rel="noopener noreferrer">pygame</a> (playback), numpy and Pillow (visualizations), <a href="https://pyav.org/" style="color:#4a9eff;text-decoration:none;" target="_blank" rel="noopener noreferrer">PyAV</a> (decoding and converting) and <a href="https://github.com/yt-dlp/yt-dlp" style="color:#4a9eff;text-decoration:none;" target="_blank" rel="noopener noreferrer">yt-dlp</a> (web links).
+<div class="callout-blue">Some images in this documentation are zoomable. Click an image to see it larger, click it again to close it.</div>
+
+
+<h4 id="installation">Requirements and installation</h4>
+<ul>
+<li>Windows 10 or 11 with <b>Python 3.11 or newer</b> <i>(was built and tested with 3.14.8 on a Windows 11 machine)</i></li>
+<li>An audio output device (speakers or headphones)</li>
+<li>Internet access only for <b>Fetch Lyrics</b> and for web links in the Audio Extractor</li>
+</ul>
+Install the required libraries once and start the player:
+<pre>pip install -r requirements.txt
+python music_player.py</pre>
+Or run <b>launcher.py</b>, which checks that customtkinter, pygame, numpy, av and yt-dlp are installed, offers to install what is missing, and then starts the player:
+<pre>python launcher.py</pre>
+<table>
+<thead><tr><th>Library</th><th>Used for</th></tr></thead>
+<tbody>
+<tr><td>customtkinter</td><td>The windows, buttons and themes</td></tr>
+<tr><td>pygame-ce</td><td>Playing the audio</td></tr>
+<tr><td>numpy</td><td>Analysing the audio for the visualizations</td></tr>
+<tr><td>Pillow</td><td>Drawing the visualizations and icons</td></tr>
+<tr><td>mutagen</td><td>Reading track length, sample rate and tags</td></tr>
+<tr><td>av (PyAV)</td><td>Playing M4A / AAC and converting audio between formats</td></tr>
+<tr><td>yt-dlp (+ yt-dlp-ejs)</td><td>Downloading the audio of web links in the Audio Extractor</td></tr>
+</tbody>
+</table>
+
+
+<h4 id="window_tour">A tour of the window</h4>
+Sonara has five tabs. The round <b>?</b> <b>Help</b> button at the top right, just under the tab bar, is always visible.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/player.png' width="700" alt="Player tab" class="responsive">
+</label>
+</div>
+</center>
+
+<table>
+<thead><tr><th>Tab</th><th>What it does</th><th>Documentation</th></tr></thead>
+<tbody>
+<tr><td>Player</td><td>Playlist, playback controls, volume, visualizations, lyrics</td><td><a href="player.html">Player</a>, <a href="visualizations.html">Visualizations</a></td></tr>
+<tr><td>Settings</td><td>Theme, start-up behaviour, shuffle and repeat, file locations, playlist backup</td><td><a href="settings.html">Settings</a></td></tr>
+<tr><td>Track information</td><td>Details about the track that is playing and about the playlist</td><td><a href="player.html#track_information">Track information</a></td></tr>
+<tr><td>Tools</td><td>Audio Extractor and Audio File Converter</td><td><a href="audio_extractor.html">Audio Extractor</a>, <a href="audio_converter.html">Audio File Converter</a></td></tr>
+<tr><td>About</td><td>Version, a feature list and a button for this documentation</td><td>This page</td></tr>
+</tbody>
+</table>
+
+
+The <b>About</b> tab shows the version and a feature list, and has an <b>Open documentation (F1)</b> button.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/about.png' width="560" alt="About tab" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="tools">Tools</h4>
+Open the <b>Tools</b> tab and click one of the two cards.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/tools.png' width="560" alt="Tools tab" class="responsive">
+</label>
+</div>
+</center>
+
+<ul>
+<li><b><a href="audio_extractor.html">Audio Extractor</a></b> - saves the audio track of video files, audio files or web links (for example YouTube) as MP3, M4A, OGG, OPUS, FLAC or WAV.</li>
+<li><b><a href="audio_converter.html">Audio File Converter</a></b> - converts audio files, or a whole folder of them, from one audio format to another.</li>
+</ul>
+
+<h4 id="help_button">The Help button</h4>
+The round <b>?</b> <b>Help</b> button (or <b>F1</b>) opens this documentation in your default web browser. It opens the page that matches where you are:
+<table>
+<thead><tr><th>You are on</th><th>Page that opens</th></tr></thead>
+<tbody>
+<tr><td>Player</td><td>player.html</td></tr>
+<tr><td>Settings</td><td>settings.html</td></tr>
+<tr><td>Track information</td><td>player.html#track_information</td></tr>
+<tr><td>Tools (a tool selected)</td><td>audio_extractor.html or audio_converter.html</td></tr>
+<tr><td>Tools (no tool selected)</td><td>home.html#tools</td></tr>
+<tr><td>About</td><td>home.html</td></tr>
+</tbody>
+</table>
+
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/help_button.png' width="380" alt="Help button" class="responsive">
+</label>
+</div>
+</center>
+
+The documentation is the <b>documentation</b> folder next to <b>music_player.py</b>. If the folder or the page is missing, the status bar shows <i>Documentation not found</i> and the path that was expected. See <a href="troubleshooting.html#help_not_opening">Help does not open</a>.
+
+<h4 id="files">Files and folders</h4>
+Everything Sonara writes is kept in its own folder (the folder that holds <b>music_player.py</b>), unless you choose another folder in <a href="settings.html#file_locations">Settings</a>.
+<table>
+<thead><tr><th>Item</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td>settings.json</td><td>Your settings (theme, visualization, folders, tool choices ...)</td></tr>
+<tr><td>playlist.json</td><td>The saved playlist</td></tr>
+<tr><td>logs\</td><td>One log file per month, e.g. 2026-12_music_player.log (see <a href='troubleshooting.html#logs'>Troubleshooting</a>)</td></tr>
+<tr><td>lyrics\</td><td>Lyrics, one <b>.lrc</b> file per track</td></tr>
+<tr><td>downloads\</td><td>Default folder of the Audio Extractor</td></tr>
+<tr><td>converted\</td><td>Default folder of the Audio File Converter</td></tr>
+<tr><td>images\</td><td>The icons used by the program</td></tr>
+<tr><td>documentation\</td><td>This documentation</td></tr>
+</tbody>
+</table>
+
+
+</div>
+</section>
+<footer>
+<div class="container">
+<p>&copy; <span id="year"></span> Sonara. All rights reserved.</p>
+</div>
+</footer>
+<script>
+document.getElementById("year").textContent = new Date().getFullYear();
+document.getElementById("doc-last-updated").textContent = new Date(document.lastModified)
+    .toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+var pageSections = document.querySelectorAll("body > section");
+var pageText = Array.prototype.map.call(pageSections, function (section) {
+    return section.innerText || section.textContent || "";
+}).join(" ");
+var wordCount = pageText.trim().split(/\s+/).filter(Boolean).length;
+var readTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
+document.getElementById("doc-read-time").textContent = "\uD83D\uDCD6 " + readTimeMinutes + " min";
+</script>
+</body>
+</html>

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang='en-US' xml:lang='en-US'>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sonara Documentation - Player</title>
+<link rel="icon" href="images/sonara.ico" type="image/x-icon">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="site-header"></header>
+<script src="nav.js"></script>
+<script src="zoom.js" defer></script>
+<section id="player">
+<div class="container">
+<center><h1>Player</h1></center>
+<div class="doc-meta">
+<span><strong>Last Updated Date:</strong> <span id="doc-last-updated"></span></span>
+<span><strong>Document Owner:</strong> Marian Platonov</span>
+<span><strong>Estimated Read Time:</strong> <span id="doc-read-time">&#128214; ...</span></span>
+</div>
+
+This page describes the <b>Player</b> tab and the <b>Track information</b> tab.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/player.png' width="700" alt="Player tab" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="adding_music">Adding music</h4>
+<ul>
+<li><b>Add Files</b> - pick one or more audio files. Supported formats: MP3, WAV, OGG, FLAC, AIFF / AIF, M4A and AAC.</li>
+<li><b>Add Folder</b> - adds every supported file in the folder and all of its subfolders.</li>
+<li>Files that are already in the playlist are not added twice.</li>
+<li>When <i>Auto-load playlist on startup</i> is on in <a href="settings.html">Settings</a>, the playlist is saved automatically and is back the next time you start Sonara.</li>
+</ul>
+<div class="callout-blue">M4A and AAC files are decoded with PyAV into a temporary WAV before they are played. If PyAV (the <b>av</b> package) is missing these files cannot be played, see <a href="troubleshooting.html#m4a">M4A / AAC does not play</a>.</div>
+
+
+<h4 id="playback">Playback controls</h4>
+<table>
+<thead><tr><th>Control</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Large Play / Pause button</td><td>Starts the selected track, pauses it, or resumes it</td></tr>
+<tr><td>Stop</td><td>Stops playback</td></tr>
+<tr><td>Previous / Next</td><td>Goes to the previous or next track of the playlist</td></tr>
+<tr><td>Shuffle</td><td>Plays the playlist in random order</td></tr>
+<tr><td>Repeat</td><td>Repeats the current track</td></tr>
+<tr><td>Progress bar</td><td>Shows the position in the track. Click or drag it to jump to another position</td></tr>
+<tr><td>Volume</td><td>Sets the volume of the player (0 - 100 %)</td></tr>
+</tbody>
+</table>
+
+When a track ends, the next one starts automatically if <i>Auto-advance to next track</i> is on in Settings.
+
+<h4 id="playlist">Playlist</h4>
+<ul>
+<li><b>Double-click</b> a track to play it. A single click selects it.</li>
+<li>The playing track is shown in green, with a play marker.</li>
+<li>The <b>Search songs...</b> box filters the playlist while you type. Click <b>Clear</b> next to it to show all songs again.</li>
+<li><b>Remove Selected</b> removes the selected tracks and <b>Clear All</b> empties the playlist. This never deletes an audio file from your disk.</li>
+<li>Select several tracks with <b>Ctrl+Click</b> (add or remove one) or <b>Shift+Click</b> (a range), or select all with <b>Ctrl+A</b>.</li>
+</ul>
+
+<h4 id="right_click_menu">Right-click menu</h4>
+Right-click anywhere in the playlist (or press <b>Shift+F10</b> / the Menu key). A right-click on a song that is not selected selects it first.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/playlist_menu.png' width="460" alt="Playlist right-click menu" class="responsive">
+</label>
+</div>
+</center>
+
+<table>
+<thead><tr><th>Entry</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Remove selected</td><td>Removes the selected tracks (the menu shows how many are selected)</td></tr>
+<tr><td>Track information</td><td>Opens the Track information tab. Enabled only while a track is playing or paused</td></tr>
+<tr><td>Add Files / Add Folder</td><td>Same as the buttons above the playlist</td></tr>
+<tr><td>Clear All</td><td>Empties the playlist</td></tr>
+</tbody>
+</table>
+
+
+<h4 id="shortcuts">Keyboard shortcuts</h4>
+<table>
+<thead><tr><th>Key</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td>F1</td><td>Open this documentation</td></tr>
+<tr><td>Space</td><td>Play / Pause</td></tr>
+<tr><td>Up / Down</td><td>Move the selection in the playlist</td></tr>
+<tr><td>Enter</td><td>Play / Pause the selected track</td></tr>
+<tr><td>Double-click</td><td>Play the track</td></tr>
+<tr><td>Ctrl+Click / Shift+Click</td><td>Add to the selection / select a range</td></tr>
+<tr><td>Ctrl+A</td><td>Select all tracks</td></tr>
+<tr><td>Esc</td><td>Deselect the selected tracks (or leave full screen)</td></tr>
+<tr><td>Delete</td><td>Remove every selected track</td></tr>
+<tr><td>Shift+F10 or Menu key</td><td>Open the playlist right-click menu</td></tr>
+</tbody>
+</table>
+
+
+<h4 id="visualization">Visualization and Full Screen</h4>
+The visualization above the controls moves with the song. Choose another one in the <b>Visualization</b> list, or set the one that is used at start-up in <a href="settings.html">Settings</a>. All ten are described on the <a href="visualizations.html">Visualizations</a> page.
+<br><br>
+<b>Full Screen</b> expands the visualization to the whole screen. Press <b>Esc</b> or double-click to return.
+
+<h4 id="lyrics">Lyrics</h4>
+Click <b>Show Lyrics</b> to open the lyrics panel next to the player, and <b>Hide Lyrics</b> to close it.
+<ul>
+<li>Lyrics are read from a file named like the track with the extension <b>.lrc</b> in the <b>lyrics</b> folder next to the program, for example <b>lyrics\Artist - Title.lrc</b>.</li>
+<li><b>Fetch Lyrics</b> searches the internet (the free lyrics.ovh service) for the current track and saves the result as an .lrc file in that folder. It works best when the file is named <b>Artist - Title</b>.</li>
+<li>If no file exists the panel tells you the exact file name and folder to use.</li>
+</ul>
+
+<h4 id="track_information">Track information tab</h4>
+Shows two cards that are refreshed whenever you open the tab (or click <b>Refresh Information</b>).
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/track_information.png' width="700" alt="Track information tab" class="responsive">
+</label>
+</div>
+</center>
+
+<ul>
+<li><b>Track information</b> - file name, location, size, duration, sample rate, format and status (Playing, Paused or Stopped).</li>
+<li><b>Playlist information</b> - number of tracks and the position of the current track.</li>
+</ul>
+When nothing is loaded the tab says <i>No track currently loaded</i>.
+
+</div>
+</section>
+<footer>
+<div class="container">
+<p>&copy; <span id="year"></span> Sonara. All rights reserved.</p>
+</div>
+</footer>
+<script>
+document.getElementById("year").textContent = new Date().getFullYear();
+document.getElementById("doc-last-updated").textContent = new Date(document.lastModified)
+    .toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+var pageSections = document.querySelectorAll("body > section");
+var pageText = Array.prototype.map.call(pageSections, function (section) {
+    return section.innerText || section.textContent || "";
+}).join(" ");
+var wordCount = pageText.trim().split(/\s+/).filter(Boolean).length;
+var readTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
+document.getElementById("doc-read-time").textContent = "\uD83D\uDCD6 " + readTimeMinutes + " min";
+</script>
+</body>
+</html>
