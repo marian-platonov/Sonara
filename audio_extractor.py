@@ -13,6 +13,7 @@ Tools tab.
 
 import os
 import re
+import base64
 import sys
 import time
 import queue
@@ -94,6 +95,9 @@ class ExtractCancelled(Exception):
 _URL_IN_TEXT = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.IGNORECASE)   # any scheme, up to the next space
 
 
+_REQUEST_QUERY = re.compile(r"(/[^\s?]*)\?\S+")
+
+
 def redact_url(url):
     """One whole link cut down to scheme://host/path: user name, password, query string (tokens, signatures)
     and fragment are dropped"""
@@ -113,7 +117,24 @@ def redact_urls(text, source=None):
     text = str(text)
     if source and URL_RE.match(source):
         text = text.replace(source, redact_url(source))
-    return _URL_IN_TEXT.sub(lambda m: redact_url(m.group(0)), text)
+        # the secret parts of the source can come back on their own in error text (a request line, a header ...)
+        try:
+            parts = urllib.parse.urlsplit(source.strip())
+            raw = [parts.query, parts.fragment, parts.password or "", parts.username or ""]
+            for pair in parts.query.replace(";", "&").split("&"):         # every value, as written
+                raw += pair.split("=", 1)[1:]
+            secrets = []
+            for item in raw:                                               # ... and in decoded form
+                secrets += [item, urllib.parse.unquote(item), urllib.parse.unquote_plus(item)]
+            if parts.username:                                             # the Basic-auth header form
+                login = f"{urllib.parse.unquote(parts.username)}:{urllib.parse.unquote(parts.password or '')}"
+                secrets.append(base64.b64encode(login.encode("utf-8", "replace")).decode("ascii"))
+        except ValueError:
+            secrets = []
+        for secret in sorted({x for x in secrets if len(x) >= 4}, key=len, reverse=True):
+            text = text.replace(secret, "...")
+    text = _URL_IN_TEXT.sub(lambda m: redact_url(m.group(0)), text)
+    return _REQUEST_QUERY.sub(r"\1?...", text)      # '/path?query' without a scheme, e.g. 'GET /videoplayback?sig=...'
 
 
 def find_executable(name):
