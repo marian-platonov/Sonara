@@ -31,6 +31,29 @@ The round **?** button (or **F1**) opens the local documentation on the page tha
 
 ---
 
+## Screenshots
+
+### Tools
+
+<table>
+<tr>
+<td width="50%"><b>Audio Extractor</b><br><img src="documentation/images/audio_extractor.png" alt="Audio Extractor" width="100%"></td>
+<td width="50%"><b>Audio File Converter</b><br><img src="documentation/images/audio_converter.png" alt="Audio File Converter" width="100%"></td>
+</tr>
+</table>
+
+### Visualizations
+
+<table>
+<tr><td width="50%"><b>Waveform</b><br><img src="documentation/images/viz_waveform.png" alt="Waveform visualization" width="100%"></td><td width="50%"><b>Amplitude</b><br><img src="documentation/images/viz_amplitude.png" alt="Amplitude visualization" width="100%"></td></tr>
+<tr><td width="50%"><b>Spectrum</b><br><img src="documentation/images/viz_spectrum.png" alt="Spectrum visualization" width="100%"></td><td width="50%"><b>Bars</b><br><img src="documentation/images/viz_bars.png" alt="Bars visualization" width="100%"></td></tr>
+<tr><td width="50%"><b>Solar system</b><br><img src="documentation/images/viz_earth.png" alt="Solar system visualization" width="100%"></td><td width="50%"><b>Equalizer</b><br><img src="documentation/images/viz_equalizer.png" alt="Equalizer visualization" width="100%"></td></tr>
+<tr><td width="50%"><b>Matrix</b><br><img src="documentation/images/viz_matrix.png" alt="Matrix visualization" width="100%"></td><td width="50%"><b>Bubbles</b><br><img src="documentation/images/viz_bubbles.png" alt="Bubbles visualization" width="100%"></td></tr>
+<tr><td width="50%"><b>Space</b><br><img src="documentation/images/viz_space.png" alt="Space visualization" width="100%"></td><td width="50%"><b>Rain</b><br><img src="documentation/images/viz_rain.png" alt="Rain visualization" width="100%"></td></tr>
+</table>
+
+---
+
 ## Installation
 
 Requires Windows 10/11 and Python 3.11 or newer.
