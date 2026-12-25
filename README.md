@@ -6,6 +6,14 @@ A Windows desktop music player with **10 live audio visualizations** that move w
 
 ---
 
+## Standalone version
+
+A standalone Windows desktop tool with no Python installation required - just extract the ZIP and run `Sonara.exe`.
+
+**Download:** [Sonara](https://drive.google.com/file/d/1DTIHkEALIquiHa8s2kF0ANodf5mYPmFj/view?usp=sharing)
+
+---
+
 ## Features
 
 ### Player
@@ -42,6 +50,12 @@ The round **?** button opens the local documentation on the page that matches th
 </tr>
 </table>
 
+### Documentation
+
+The local documentation, opened by the round **?** button, with a page for every tab and tool and a troubleshooting page.
+
+![Sonara documentation - Home page](documentation/images/documentation_home.png)
+
 ### Visualizations
 
 <table>
@@ -54,9 +68,9 @@ The round **?** button opens the local documentation on the page that matches th
 
 ---
 
-## Installation
+## Installation from source
 
-Requires Windows 10/11 and Python 3.11 or newer.
+The [standalone version](#standalone-version) needs no installation. To run from source you need Windows 10/11 and Python 3.11 or newer.
 
 ```bash
 pip install -r requirements.txt
