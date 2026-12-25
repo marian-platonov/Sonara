@@ -3,6 +3,7 @@ Launcher script for Sonara
 Checks dependencies and launches the application
 """
 
+import os
 import sys
 import subprocess
 import importlib.util
@@ -16,7 +17,10 @@ def install_requirements():
     """Install required packages"""
     print("Installing required packages...")
     try:
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "-r", "requirements.txt"])
+        # requirements.txt is looked up next to this script, and pip runs from there, never from the current folder
+        app_dir = os.path.dirname(os.path.abspath(__file__))
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "-r", os.path.join(app_dir, "requirements.txt")],
+                              cwd=app_dir)
         print("✓ All packages installed successfully!")
         return True
     except subprocess.CalledProcessError:

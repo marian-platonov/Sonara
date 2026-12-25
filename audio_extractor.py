@@ -21,6 +21,7 @@ import logging
 import tempfile
 import threading
 import traceback
+import urllib.parse
 import subprocess
 from datetime import datetime
 
@@ -54,7 +55,8 @@ DONE, WARNING, ERROR, CANCELLED = "Done", "Warning", "Error", "Cancelled"
 SKIPPED = "Skipped"     # (Audio File Converter) nothing to do, e.g. the file already is in the target format
 FINAL_STATES = (DONE, WARNING, ERROR, CANCELLED, SKIPPED)
 
-URL_RE = re.compile(r"^(https?|ftp)://", re.IGNORECASE)
+URL_SCHEMES = ("https", "http", "ftp")          # the links the tool accepts (the log redactor covers every scheme)
+URL_RE = re.compile(r"^(" + "|".join(URL_SCHEMES) + r")://", re.IGNORECASE)
 
 
 def default_output_dir(app_dir):
@@ -89,6 +91,42 @@ class ExtractCancelled(Exception):
 # ----------------------------------------------------------------------------------------
 # Job
 # ----------------------------------------------------------------------------------------
+_URL_IN_TEXT = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.IGNORECASE)   # any scheme, up to the next space
+
+
+def redact_url(url):
+    """One whole link cut down to scheme://host/path: user name, password, query string (tokens, signatures)
+    and fragment are dropped"""
+    try:
+        parts = urllib.parse.urlsplit(url.strip())
+        host = parts.hostname or ""
+        if parts.port:
+            host += f":{parts.port}"
+        return f"{parts.scheme}://{host}{parts.path}" + ("?..." if parts.query else "")
+    except ValueError:
+        return "<link>"
+
+
+def redact_urls(text, source=None):
+    """Text for the log file with its links redacted. The job's own source is replaced as a whole first (it is
+    known exactly), then every other scheme://... in the text. The window keeps the full text."""
+    text = str(text)
+    if source and URL_RE.match(source):
+        text = text.replace(source, redact_url(source))
+    return _URL_IN_TEXT.sub(lambda m: redact_url(m.group(0)), text)
+
+
+def find_executable(name):
+    """shutil.which(), but only from absolute PATH folders: never from the current folder, where a planted
+    node.exe could otherwise be picked up (Windows searches the current folder first)."""
+    folders = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and os.path.isabs(p)
+               and os.path.normcase(os.path.abspath(p)) != os.path.normcase(os.getcwd())]
+    exe = shutil.which(name, path=os.pathsep.join(folders))
+    if exe and os.path.isabs(exe) and os.path.normcase(os.path.dirname(exe)) != os.path.normcase(os.getcwd()):
+        return exe
+    return None
+
+
 class ExtractJob:
     """One row of the table: a file or link, how far it got, and what happened to it."""
     _next_id = 1
@@ -113,8 +151,9 @@ class ExtractJob:
     # -- logging
     def log(self, level, text):
         self.messages.append((datetime.now(), level, text))
+        # the log file keeps no credentials or tokens: links are cut down to scheme, host and path
         LOG.log({"INFO": logging.INFO, "WARNING": logging.WARNING, "ERROR": logging.ERROR}.get(level, logging.INFO),
-                f"Audio Extractor [{self.source}]: {text}")
+                f"Audio Extractor [{redact_urls(self.source, self.source)}]: {redact_urls(text, self.source)}")
 
     @property
     def has_warnings(self):
@@ -393,13 +432,14 @@ def download_audio(job, url, tmpdir):
         "retries": 3,
     }
     # YouTube needs a JavaScript runtime to unlock all audio formats. yt-dlp only looks for deno by
-    # default, so point it at Node.js (or Bun) when one is installed.
-    if not shutil.which("deno"):
-        for name in ("node", "bun"):
-            exe = shutil.which(name)
-            if exe:
-                base_opts["js_runtimes"] = {name: {"path": exe}}
-                break
+    # default, so say explicitly which one to use, by absolute path: yt-dlp never searches for a bare name
+    # itself (an empty dict means no runtime).
+    base_opts["js_runtimes"] = {}
+    for name in ("deno", "node", "bun"):
+        exe = find_executable(name)
+        if exe:
+            base_opts["js_runtimes"] = {name: {"path": exe}}
+            break
 
     # YouTube now and then answers a download with "403 Forbidden" even though the same link works a
     # moment later (or in another format), so a few tries are made, alternating the preferred format.
