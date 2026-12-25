@@ -1564,8 +1564,7 @@ class MusicPlayer(ctk.CTk):
         if self.help_round_image:   # a touch bigger under the mouse
             self.help_button.bind("<Enter>", lambda e: self.help_button.configure(image=self.help_round_image_big))
             self.help_button.bind("<Leave>", lambda e: self.help_button.configure(image=self.help_round_image))
-        CreateToolTip(self.help_button, "Help - open the documentation for this page in your web browser (F1)")
-        self.bind("<F1>", lambda e: self.open_help())
+        CreateToolTip(self.help_button, "Help - open the documentation for this page in your web browser")
 
         # Status bar at bottom
         self.status_bar = ctk.CTkLabel(
@@ -1608,6 +1607,7 @@ class MusicPlayer(ctk.CTk):
             self.show_status(f"Documentation not found: {doc_file}", 6000, "error")
             return
         url = doc_file.resolve().as_uri() + (f"#{anchor}" if anchor else "")
+        LOG.info(f"Opening the documentation: {url}")
         try:
             if not webbrowser.open(url):
                 raise RuntimeError("no web browser accepted the page")
@@ -2580,7 +2580,7 @@ class MusicPlayer(ctk.CTk):
         author.pack(pady=(4, 10))
 
         ctk.CTkButton(
-            self.tab_about, text="Open documentation (F1)", image=self.help_image, compound="left",
+            self.tab_about, text="Open documentation", image=self.help_image, compound="left",
             width=200, height=32, corner_radius=10, command=lambda: self.open_help("home.html")
         ).pack(pady=(0, 6))
 
@@ -2678,7 +2678,7 @@ class MusicPlayer(ctk.CTk):
 • Playlist backup/restore
 
 ❓ Help
-• The Help button (top right) or F1 opens the documentation in your web browser, on the page that matches the tab you are on
+• The Help button (top right) opens the documentation in your web browser, on the page that matches the tab you are on
 • The documentation folder next to the app describes every feature and has a troubleshooting page
 
 📝 Logging & Troubleshooting

@@ -27,7 +27,7 @@ The Solar system has a turning, fiery Sun with rays and solar flares, planets th
 - **Audio File Converter** - converts audio files, or a whole folder, from one format to another, saving the results in a folder of your choice or next to the originals
 
 ### Help
-The round **?** button (or **F1**) opens the local documentation on the page that matches the current tab. The documentation covers every feature and has a troubleshooting page.
+The round **?** button opens the local documentation on the page that matches the current tab. The documentation covers every feature and has a troubleshooting page.
 
 ---
 
