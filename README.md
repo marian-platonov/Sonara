@@ -10,7 +10,7 @@ A Windows desktop music player with **10 live audio visualizations** that move w
 
 A standalone Windows desktop tool with no Python installation required - just extract the ZIP and run `Sonara.exe`.
 
-**Download:** [Sonara](https://drive.google.com/file/d/1DTIHkEALIquiHa8s2kF0ANodf5mYPmFj/view?usp=sharing)
+**Download:** [Sonara]([https://drive.google.com/file/d/1DTIHkEALIquiHa8s2kF0ANodf5mYPmFj/view?usp=sharing](https://drive.google.com/file/d/1-T6bWMBxrDCmB9u8MhraI-PXcEhtAh4_/view?usp=sharing))
 
 ---
 
