@@ -21,6 +21,7 @@ To play a song straight from Windows, right-click an audio file, choose **Open w
 ### Player
 - Play, pause, stop, previous, next, shuffle, repeat, volume and a seekable progress bar
 - MP3, WAV, OGG, FLAC, AIFF, M4A and AAC (M4A / AAC are decoded with PyAV)
+- **Video files** (MP4, MKV, AVI, MOV, WebM, WMV and more): add them to the playlist and watch them in the player, with Full Screen, seeking and all the usual controls (decoded with PyAV)
 - Playlist with search, multi-select (Ctrl+Click, Shift+Click, Ctrl+A), a right-click menu and [keyboard shortcuts](#keyboard-shortcuts)
 - **Open with Sonara.exe**: choose Sonara in Windows' Open with menu and the song is added to the playlist and played right away. One window is kept: songs opened later go to the running Sonara
 - **Rename a song** from the right-click menu: the file on disk and the playlist entry are renamed together, with a message box for any warning or error
@@ -166,12 +167,13 @@ flowchart TB
         about["About"]
     end
 
-    engine["Playback<br/>pygame-ce, PyAV"]
+    engine["Sound playback<br/>pygame-ce, PyAV"]
+    video["Video pictures<br/>PyAV, Pillow"]
     viz["10 visualizations<br/>numpy, scipy, Pillow"]
     extractor["audio_extractor.py<br/>yt-dlp, PyAV"]
     converter["audio_converter.py<br/>PyAV"]
     docs["documentation/<br/>local HTML help"]
-    music[("Audio files")]
+    music[("Audio and video files")]
     data[("settings.json, playlist.json<br/>logs, lyrics")]
     out[("downloads/, converted/")]
 
@@ -179,8 +181,9 @@ flowchart TB
     explorer --> single --> window
     launcher --> window
     window --> player & settings & info & tools & about
-    player --> engine & viz
+    player --> engine & viz & video
     engine --> music
+    video --> music
     tools --> extractor & converter
     extractor & converter --> out
     player & settings --> data

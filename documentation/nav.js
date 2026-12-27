@@ -7,6 +7,7 @@
         <li><a href="player.html">Player  <i class="arrow down"></i></a>
           <ul>
             <li><a href="player.html#adding_music">Adding music</a></li>
+            <li><a href="player.html#video">Playing video files</a></li>
             <li><a href="player.html#open_with">Opening from Windows</a></li>
             <li><a href="player.html#playback">Playback controls</a></li>
             <li><a href="player.html#playlist">Playlist</a></li>

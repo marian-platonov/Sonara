@@ -68,12 +68,17 @@ except ImportError:
 
 # Audio files the player accepts (used by Add Files, Add Folder and drag-and-drop)
 AUDIO_EXTENSIONS = ('.mp3', '.wav', '.ogg', '.flac', '.aiff', '.aif', '.m4a', '.aac')
+# Video files: the picture is decoded by PyAV and drawn in the visualization area, the sound is decoded to a WAV
+VIDEO_EXTENSIONS = ('.mp4', '.m4v', '.mkv', '.avi', '.mov', '.webm', '.wmv', '.flv', '.mpg', '.mpeg', '.3gp')
+MEDIA_EXTENSIONS = AUDIO_EXTENSIONS + VIDEO_EXTENSIONS
 # These can't be played by pygame directly: they are decoded to a temporary WAV first
-DECODED_EXTENSIONS = ('.m4a', '.aac')
+DECODED_EXTENSIONS = ('.m4a', '.aac') + VIDEO_EXTENSIONS
 INVALID_FILENAME_CHARS = '<>:"/\\|?*'
 RESERVED_FILENAMES = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 DECODED_CACHE_DIRECTORY = os.path.join(tempfile.gettempdir(), "Sonara_decoded")
 AUDIO_FILETYPES_PATTERN = " ".join(f"*{ext}" for ext in AUDIO_EXTENSIONS)
+VIDEO_FILETYPES_PATTERN = " ".join(f"*{ext}" for ext in VIDEO_EXTENSIONS)
+MEDIA_FILETYPES_PATTERN = AUDIO_FILETYPES_PATTERN + " " + VIDEO_FILETYPES_PATTERN
 
 # ---- Logging ----
 # A debug trace is written to the "logs" folder next to this script, one file per month
@@ -155,6 +160,110 @@ setup_logging()
 
 
 # ---- Opening songs from Windows ("Open with Sonara.exe", double-click, command line) ----
+class VideoPlayer:
+    """Decodes the pictures of a video file on a background thread, ready to be drawn by the window.
+
+    The window gives it the size to fit (`target`) and a position to start from; it hands the pictures back,
+    scaled and in colour, in `frames` together with the time each one is due (in seconds). The sound is played
+    separately by the mixer, and the window shows each picture when the sound has reached its time.
+    """
+
+    def __init__(self, path):
+        self.path = path
+        self.frames = queue.Queue(maxsize=6)
+        self.held = None                  # a picture taken from the queue that is not due yet
+        self.target = (960, 280)          # the size the picture has to fit in (width, height)
+        self.width = self.height = 0      # size of the video itself
+        self.fps = 0.0
+        self.codec = ""
+        self.duration = 0.0
+        self.ended = False
+        self.error = None
+        self._seek = None
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="SonaraVideo", daemon=True)
+
+    def start(self, position=0.0):
+        self._seek = float(position)
+        self._thread.start()
+
+    def seek(self, position):
+        with self._lock:
+            self._seek = float(position)
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(timeout=2.0)
+
+    def _take_seek(self):
+        with self._lock:
+            position, self._seek = self._seek, None
+        return position
+
+    def _fit(self):
+        """Size of the picture: as large as fits in `target`, keeping the video's shape (even numbers)"""
+        tw, th = self.target
+        scale = min(tw / self.width, th / self.height)
+        return max(2, int(self.width * scale) // 2 * 2), max(2, int(self.height * scale) // 2 * 2)
+
+    def _run(self):
+        try:
+            with av.open(self.path) as container:
+                stream = container.streams.video[0]
+                stream.thread_type = "AUTO"
+                cctx = stream.codec_context
+                self.width, self.height = cctx.width, cctx.height
+                self.codec = cctx.name
+                rate = stream.average_rate or stream.guessed_rate
+                self.fps = float(rate) if rate else 0.0
+                self.duration = float(container.duration) / 1e6 if container.duration else 0.0
+                time_base = float(stream.time_base)
+                frame_step = 1.0 / (self.fps or 30.0)
+                while not self._stop.is_set():
+                    position = self._take_seek()
+                    skip_until = 0.0
+                    if position is not None:
+                        while True:                      # drop pictures of the old position
+                            try:
+                                self.frames.get_nowait()
+                            except queue.Empty:
+                                break
+                        self.held = None
+                        self.ended = False
+                        if position > 0.5:
+                            container.seek(int(position / time_base), stream=stream, backward=True)
+                            skip_until = position - frame_step
+                        else:
+                            container.seek(0, stream=stream)
+                    elif self.ended:
+                        self._stop.wait(0.05)            # at the end: wait for a seek or for stop
+                        continue
+                    last_time = skip_until
+                    interrupted = False
+                    for frame in container.decode(stream):
+                        if self._stop.is_set() or self._seek is not None:
+                            interrupted = True
+                            break
+                        t = frame.pts * time_base if frame.pts is not None else last_time + frame_step
+                        last_time = t
+                        if t < skip_until:
+                            continue
+                        width, height = self._fit()
+                        picture = Image.fromarray(frame.reformat(width=width, height=height, format="rgb24").to_ndarray())
+                        while not self._stop.is_set() and self._seek is None:
+                            try:
+                                self.frames.put((t, picture), timeout=0.1)
+                                break
+                            except queue.Full:
+                                pass
+                    if not interrupted:
+                        self.ended = True
+        except Exception as e:
+            self.error = str(e)
+            LOG.error(f"Video decoding failed for {self.path}", exc_info=True)
+
+
 def command_line_paths(arguments):
     """The files / folders named on the command line (options that start with '-' are ignored)"""
     return [a for a in arguments if a and not a.startswith("-")]
@@ -1384,6 +1493,10 @@ class MusicPlayer(ctk.CTk):
         # Visualization data - initialize with proper size
         self.viz_data = np.zeros(200)
         self.viz_running = False
+        self.video_player = None        # VideoPlayer while a video file is the current track
+        self._video_tick_job = None
+        self._video_sized = False
+        self.play_offset = 0.0          # where in the track the mixer's clock starts (after a seek)
 
         # Multi-colored 3D bubbles drawn underneath the visualization
         self.bubbles = [Bubble(initial=True) for _ in range(BUBBLE_COUNT)]
@@ -1484,6 +1597,7 @@ class MusicPlayer(ctk.CTk):
                  f"playlist={len(self.playlist)} tracks)")
         LOG.info("=" * 80)
         try:
+            self.stop_video()
             pygame.mixer.music.stop()
             pygame.mixer.music.unload()  # release the decoded WAV so it can be deleted
             shutil.rmtree(DECODED_CACHE_DIRECTORY, ignore_errors=True)
@@ -1966,15 +2080,15 @@ class MusicPlayer(ctk.CTk):
             if os.path.isdir(path):
                 for root, _dirs, files in os.walk(path):
                     found += [os.path.normpath(os.path.join(root, f)) for f in sorted(files)
-                              if f.lower().endswith(AUDIO_EXTENSIONS)]
+                              if f.lower().endswith(MEDIA_EXTENSIONS)]
             elif os.path.isfile(path):
-                (found if path.lower().endswith(AUDIO_EXTENSIONS) else unsupported).append(os.path.normpath(path))
+                (found if path.lower().endswith(MEDIA_EXTENSIONS) else unsupported).append(os.path.normpath(path))
             else:
                 missing.append(path)
         if not paths:
             return      # a second Sonara was started with nothing to open: just show this window
         if not found:
-            problems = ([f"Not an audio file Sonara can play ({', '.join(e.lstrip('.') for e in AUDIO_EXTENSIONS)}):\n"
+            problems = ([f"Not an audio or video file Sonara can play ({', '.join(e.lstrip('.') for e in MEDIA_EXTENSIONS)}):\n"
                          + "\n".join(unsupported)] if unsupported else []) + (
                        ["The file or folder could not be found:\n" + "\n".join(missing)] if missing else [])
             self.show_status("⚠ Nothing to play in what was opened", 6000, "warning")
@@ -2014,11 +2128,109 @@ class MusicPlayer(ctk.CTk):
             self.save_playlist_to_file()
         problems = []
         if unsupported:
-            problems.append("These files are not audio files Sonara can play, so they were skipped:\n" + "\n".join(unsupported))
+            problems.append("These files are not audio or video files Sonara can play, so they were skipped:\n" + "\n".join(unsupported))
         if missing:
             problems.append("These could not be found:\n" + "\n".join(missing))
         if problems:
             messagebox.showwarning("Open with Sonara", "\n\n".join(problems), parent=self)
+
+    def media_position(self):
+        """Where playback is in the current track, in seconds (the mixer's clock; it stands still while paused)"""
+        ms = pygame.mixer.music.get_pos()
+        return self.play_offset + (ms / 1000.0 if ms >= 0 else 0.0)
+
+    def main_viz_canvas(self):
+        """The visualization canvas in the player window (not the full-screen one)"""
+        return self.viz_canvas_normal if getattr(self, "viz_fullscreen_window", None) else self.viz_canvas
+
+    def start_video(self, path, position=0.0):
+        """Show the picture of `path` in the visualization area, from `position`"""
+        self.stop_video()
+        if not path.lower().endswith(VIDEO_EXTENSIONS):
+            return
+        player = VideoPlayer(path)
+        canvas = self.viz_canvas
+        player.target = (max(canvas.winfo_width(), 2), max(canvas.winfo_height(), 2))
+        player.start(position)
+        self.video_player = player
+        self._video_sized = False
+        self._video_item = None
+        self._video_tick_job = self.after(10, self.video_tick)
+        LOG.info(f"Video started: {os.path.basename(path)} from {position:.1f} s")
+
+    def stop_video(self):
+        """Stop drawing a video and give the visualization area back to the visualizations"""
+        player, self.video_player = self.video_player, None
+        if self._video_tick_job:
+            self.after_cancel(self._video_tick_job)
+            self._video_tick_job = None
+        if player is None:
+            return
+        player.stop()
+        self._video_item = None
+        try:
+            self.viz_canvas.delete("all")
+            main = self.main_viz_canvas()
+            if main.winfo_exists() and int(main.cget("height")) != 280:
+                main.configure(height=280)
+                self.schedule_playlist_fit()
+        except tk.TclError:
+            pass
+
+    def seek_video(self, position):
+        if self.video_player is not None:
+            self.video_player.seek(position)
+
+    def video_tick(self):
+        """Draw the video picture that is due now (about 100 times a second it checks what the sound has reached)"""
+        self._video_tick_job = None
+        player = self.video_player
+        if player is None:
+            return
+        try:
+            canvas = self.viz_canvas
+            width, height = canvas.winfo_width(), canvas.winfo_height()
+            if width > 2 and height > 2:
+                player.target = (width, height)
+            # Give the player area the video's shape (the full-screen window already has its own size)
+            if not self._video_sized and player.width and canvas is self.main_viz_canvas():
+                self._video_sized = True
+                wanted = int(min(max(canvas.winfo_width() * player.height / player.width, 280), 560))
+                if wanted != int(canvas.cget("height")):
+                    canvas.configure(height=wanted)
+                    self.schedule_playlist_fit()
+            position = self.media_position()
+            due = None
+            while True:                                  # the latest picture that is due; older ones are skipped
+                if player.held is None:
+                    try:
+                        player.held = player.frames.get_nowait()
+                    except queue.Empty:
+                        break
+                if player.held[0] <= position + 0.005:
+                    due, player.held = player.held, None
+                else:
+                    break
+            if due is not None:
+                picture = due[1]
+                self._video_photo = ImageTk.PhotoImage(picture)       # keep a reference, or Tk drops it
+                if getattr(self, "_video_item", None) is None or getattr(self, "_video_on", None) is not canvas:
+                    canvas.delete("all")
+                    self._video_on = canvas
+                    self._video_item = canvas.create_image(width // 2, height // 2, image=self._video_photo)
+                else:
+                    canvas.itemconfigure(self._video_item, image=self._video_photo)
+                    canvas.coords(self._video_item, width // 2, height // 2)
+            if player.error:
+                LOG.error(f"Video error: {player.error}")
+                self.show_status(f"✗ Could not show the video: {player.error}", 6000, "error")
+                player.error = None
+        except tk.TclError:
+            pass
+        except Exception:
+            LOG.error("Video drawing failed", exc_info=True)
+        if self.video_player is player:
+            self._video_tick_job = self.after(10, self.video_tick)
 
     def on_help_shortcut(self, event=None):
         """Alt+I or Alt+i: open the documentation page for the current tab, from any tab or widget"""
@@ -3143,6 +3355,7 @@ class MusicPlayer(ctk.CTk):
 • Open the app Normal, Maximized or Minimized
 • Playlist backup/restore
 • Open songs from Windows (Open with Sonara.exe): added to the playlist and played right away
+• Video files (MP4, MKV, AVI, MOV, WebM...) play in the player, with Full Screen
 • Rename a song from the playlist right-click menu (the file on disk and the playlist)
 
 ❓ Help
@@ -3226,15 +3439,21 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             else:
                 status, status_color = "⏹  Stopped", ("#7a7a7a", "#a0a0a0")
 
-            self.build_info_card(0, "TRACK INFORMATION", "🎵", [
+            rows = [
                 ("File Name", os.path.basename(track_path), None),
                 ("Location", os.path.dirname(track_path), None),
                 ("File Size", f"{file_size:.2f} MB", None),
                 ("Duration", self.format_time(self.track_length), None),
-                ("Sample Rate", self.describe_sample_rate(track_path), None),
-                ("Format", Path(track_path).suffix.upper().lstrip("."), None),
-                ("Status", status, status_color),
-            ])
+            ]
+            if track_path.lower().endswith(VIDEO_EXTENSIONS):
+                video_text, audio_text = self.describe_video(track_path)
+                rows += [("Video", video_text, None), ("Sound", audio_text, None)]
+            else:
+                rows.append(("Sample Rate", self.describe_sample_rate(track_path), None))
+            rows += [("Format", Path(track_path).suffix.upper().lstrip(".")
+                      + (" video" if track_path.lower().endswith(VIDEO_EXTENSIONS) else ""), None),
+                     ("Status", status, status_color)]
+            self.build_info_card(0, "TRACK INFORMATION", "🎵", rows)
             self.build_info_card(1, "PLAYLIST INFORMATION", "📋", [
                 ("Total Tracks", str(len(self.playlist)), None),
                 ("Current Track", f"{self.current_track_index + 1} of {len(self.playlist)}", None),
@@ -3814,7 +4033,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
     def _process_dropped_paths(self, paths):
         """Process dropped file and folder paths"""
         added_count = 0
-        audio_extensions = list(AUDIO_EXTENSIONS)
+        audio_extensions = list(MEDIA_EXTENSIONS)
         existing = {self._normalize_path(p) for p in self.playlist}
 
         for path in paths:
@@ -3854,7 +4073,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
             self.show_status(f"✓ Added {added_count} file(s) via drag-and-drop")
         else:
-            self.show_status("⚠ No valid audio files found in dropped items", status_type="warning")
+            self.show_status("⚠ No valid audio or video files found in dropped items", status_type="warning")
 
     def change_appearance(self, mode):
         LOG.info(f"Appearance mode -> {mode}")
@@ -4030,9 +4249,11 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
     def add_files(self):
         LOG.info("Add files dialog opened")
         files = filedialog.askopenfilenames(
-            title="Select music files",
+            title="Select music or video files",
             filetypes=[
-                ("Audio Files", AUDIO_FILETYPES_PATTERN),
+                ("Audio and video files", MEDIA_FILETYPES_PATTERN),
+                ("Audio files", AUDIO_FILETYPES_PATTERN),
+                ("Video files", VIDEO_FILETYPES_PATTERN),
                 ("All Files", "*.*")
             ]
         )
@@ -4064,7 +4285,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         LOG.info("Add folder dialog opened")
         folder = filedialog.askdirectory(title="Select music folder")
         if folder:
-            audio_extensions = list(AUDIO_EXTENSIONS)
+            audio_extensions = list(MEDIA_EXTENSIONS)
             existing = {self._normalize_path(p) for p in self.playlist}
             added_count = 0
             for root, dirs, files in os.walk(folder):
@@ -4447,6 +4668,10 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         # A song that is loaded in the player is open, and Windows won't rename an open file: let go of it first
         # and carry on from the same place afterwards. (M4A / AAC play from a decoded copy, so they stay free.)
         # (The player keeps the last loaded song open even when it has stopped or finished.)
+        video_position = None
+        if self.video_player is not None and index == self.current_track_index:
+            video_position = self.media_position()      # the video decoder has the file open too
+            self.stop_video()
         resume = None
         if index == self.current_track_index and Path(old_path).suffix.lower() not in DECODED_EXTENSIONS:
             if self.is_playing or self.is_paused:
@@ -4464,6 +4689,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                 pygame.mixer.music.load(self.playable_path(path))
                 pygame.mixer.music.play(start=position)
                 self.track_start_time = time.time() - position
+                self.play_offset = position
                 if was_paused:
                     pygame.mixer.music.pause()
                 return None
@@ -4474,6 +4700,8 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         try:
             os.rename(old_path, new_path)
         except OSError as e:
+            if video_position is not None:
+                self.start_video(old_path, video_position)
             if resume and reload_at(old_path):
                 self.stop()
             fail(f"The file could not be renamed:\n\n{old_path}\n\n{e.strerror or e}"
@@ -4487,6 +4715,8 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             self.track_durations[new_path] = self.track_durations.pop(old_path)
         if index == self.current_track_index:
             self.track_label.configure(text=new_name)
+            if video_position is not None:
+                self.start_video(new_path, video_position)
             if resume:
                 error = reload_at(new_path)
                 if error:
@@ -4575,10 +4805,16 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                  f"{self.playlist[self.current_track_index] if 0 <= self.current_track_index < len(self.playlist) else None}")
         if 0 <= self.current_track_index < len(self.playlist):
             track = self.playlist[self.current_track_index]
+            self.stop_video()
             try:
-                play_path = self.playable_path(track)  # M4A / AAC are decoded to a WAV first
+                if track.lower().endswith(VIDEO_EXTENSIONS):
+                    self.show_status(f"Preparing the video: {os.path.basename(track)}", 600000)
+                    self.update_idletasks()
+                play_path = self.playable_path(track)  # M4A / AAC / video sound are decoded to a WAV first
                 pygame.mixer.music.load(play_path)
                 pygame.mixer.music.play()
+                self.play_offset = 0.0
+                self.start_video(track, 0.0)           # (does nothing for audio files)
                 self.is_playing = True
                 self.is_paused = False
                 # Update button to show pause
@@ -4637,7 +4873,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         if not force and Path(filepath).suffix.lower() not in DECODED_EXTENSIONS:
             return filepath
         if not AV_AVAILABLE:
-            raise RuntimeError("Playing M4A/AAC files needs the 'av' package - run: pip install av")
+            raise RuntimeError("Playing M4A/AAC and video files needs the 'av' package - run: pip install av")
 
         stat = os.stat(filepath)
         key = hashlib.sha1(f"{os.path.abspath(filepath)}|{stat.st_mtime_ns}|{stat.st_size}".encode()).hexdigest()[:16]
@@ -4651,7 +4887,24 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         try:
             with av.open(filepath) as container:
                 if not container.streams.audio:
-                    raise RuntimeError("This file has no audio stream")
+                    if not (container.streams.video and container.duration):
+                        raise RuntimeError("This file has no audio stream")
+                    # A video without sound (a screen recording, say): play silence for its length, so the
+                    # clock that keeps the picture in step, the progress bar and seeking work as for any file
+                    rate = 44100
+                    seconds = container.duration / 1e6
+                    with wave.open(temp_path, "wb") as silent:
+                        silent.setnchannels(2)
+                        silent.setsampwidth(2)
+                        silent.setframerate(rate)
+                        second = b"\x00" * (rate * 4)
+                        for _ in range(int(seconds)):
+                            silent.writeframes(second)
+                        silent.writeframes(b"\x00" * (int((seconds % 1) * rate) * 4))
+                    os.replace(temp_path, wav_path)
+                    self.prune_decoded_cache()
+                    LOG.info(f"{os.path.basename(filepath)} has no sound: made {seconds:.1f} s of silence")
+                    return wav_path
                 stream = container.streams.audio[0]
                 out = resampler = None
                 rate = 0
@@ -4703,6 +4956,24 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         LOG.info(f"Decoded {os.path.basename(filepath)} to WAV in {time.perf_counter() - started:.2f} s "
                  f"({os.path.getsize(wav_path) / 1048576:.1f} MB, {rate} Hz)")
         return wav_path
+
+    @staticmethod
+    def describe_video(filepath):
+        """(picture, sound) of a video file as text, e.g. ('1920 x 1030, h264, 30 fps', 'aac, 44.1 kHz, 2 channels')"""
+        try:
+            with av.open(filepath) as container:
+                video = container.streams.video[0]
+                cctx = video.codec_context
+                rate = video.average_rate or video.guessed_rate
+                picture = f"{cctx.width} x {cctx.height}, {cctx.name}" + (f", {float(rate):g} fps" if rate else "")
+                if container.streams.audio:
+                    actx = container.streams.audio[0].codec_context
+                    sound = f"{actx.name}, {actx.sample_rate / 1000:g} kHz, {actx.channels} channel(s)"
+                else:
+                    sound = "None (this video has no sound)"
+                return picture, sound
+        except Exception:
+            return "Unknown", "Unknown"
 
     @staticmethod
     def describe_sample_rate(filepath):
@@ -5037,6 +5308,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
     def stop(self):
         LOG.info("Stop pressed")
         pygame.mixer.music.stop()
+        self.stop_video()
         self.is_playing = False
         self.is_paused = False
         self.viz_running = False
@@ -5180,6 +5452,8 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                     pygame.mixer.music.load(self.playable_path(track))
                     pygame.mixer.music.play(start=position)
                     self.track_start_time = time.time() - position
+                    self.play_offset = position
+                    self.seek_video(position)
 
                     if self.is_paused:
                         pygame.mixer.music.pause()
@@ -5324,6 +5598,9 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         return f"{mins}:{secs:02d}"
 
     def update_visualization(self):
+        if self.video_player is not None:       # a video owns the canvas: video_tick draws it
+            self.after(50, self.update_visualization)
+            return
         if self.viz_running:
             # Generate dynamic visualization data
             if self.visualization_mode == "waveform":

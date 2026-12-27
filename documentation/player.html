@@ -33,13 +33,24 @@ This page describes the <b>Player</b> tab and the <b>Track information</b> tab.
 
 <h4 id="adding_music">Adding music</h4>
 <ul>
-<li><b>Add Files</b> - pick one or more audio files. Supported formats: MP3, WAV, OGG, FLAC, AIFF / AIF, M4A and AAC.</li>
+<li><b>Add Files</b> - pick one or more audio or video files. Supported audio formats: MP3, WAV, OGG, FLAC, AIFF / AIF, M4A and AAC. Videos: see <a href="#video">Playing video files</a>.</li>
 <li><b>Add Folder</b> - adds every supported file in the folder and all of its subfolders.</li>
 <li>Files that are already in the playlist are not added twice.</li>
 <li>When <i>Auto-load playlist on startup</i> is on in <a href="settings.html">Settings</a>, the playlist is saved automatically and is back the next time you start Sonara.</li>
 </ul>
 <div class="callout-blue">M4A and AAC files are decoded with PyAV into a temporary WAV before they are played. If PyAV (the <b>av</b> package) is missing these files cannot be played, see <a href="troubleshooting.html#m4a">M4A / AAC does not play</a>.</div>
 
+
+<h4 id="video">Playing video files</h4>
+Video files can be added to the playlist like songs (<b>Add Files</b>, <b>Add Folder</b>, drag and drop, or <b>Open with Sonara.exe</b>). Supported: MP4, M4V, MKV, AVI, MOV, WebM, WMV, FLV, MPG / MPEG and 3GP, as far as the PyAV library can decode them.
+<ul>
+<li>The picture is shown in the visualization area, which grows to the shape of the video (up to a limit). The sound plays through the normal player, and the picture follows the sound.</li>
+<li>All the controls work as for a song: play, pause, stop, volume, the progress bar (click or drag to jump), previous / next, shuffle and repeat.</li>
+<li><b>Full Screen</b> shows the video on the whole screen, keeping its shape. Press <b>Esc</b> or double-click to return.</li>
+<li>The <b>Track information</b> tab shows the size, codec and frame rate of the video and its sound. A video without sound (a screen recording, for example) plays in silence.</li>
+<li>Before a video starts, Sonara prepares its sound (it is decoded to a temporary WAV, like M4A files). For a long film this can take a few seconds.</li>
+<li>Not supported yet: subtitles, several audio tracks, and very high resolutions or heavy codecs may play with skipped pictures.</li>
+</ul>
 
 <h4 id="open_with">Opening a song from Windows</h4>
 Sonara can be used like any media player. In Windows File Explorer, right-click an audio file, choose <b>Open with</b> and pick <b>Sonara.exe</b>. Sonara starts (or comes to the front if it is already running), adds the song to the playlist and <b>plays it right away</b>.
