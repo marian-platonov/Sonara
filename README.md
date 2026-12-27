@@ -12,7 +12,7 @@ A standalone Windows desktop tool with no Python installation required - just ex
 
 To play a song straight from Windows, right-click an audio file, choose **Open with** and pick `Sonara.exe` (the first time: **Choose another app**, **More apps**, **Look for another app on this PC**). The song is added to the playlist and plays right away.
 
-**Download:** [Sonara](https://drive.google.com/file/d/1-T6bWMBxrDCmB9u8MhraI-PXcEhtAh4_/view?usp=sharing)
+**Download:** [Sonara](https://drive.google.com/file/d/1dSOP6y64vIXaG9saoLnipH1IMXlIiaSK/view?usp=sharing)
 
 ---
 
