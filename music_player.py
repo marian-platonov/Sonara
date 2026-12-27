@@ -13,7 +13,7 @@ import pygame
 import time
 import numpy as np
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 import sys
 import json
 import shutil
@@ -44,6 +44,12 @@ import traceback
 import audio_extractor
 import audio_converter
 import webbrowser
+import subprocess
+import socket
+import queue
+import hmac
+import secrets
+import ctypes
 from datetime import datetime
 
 # PyAV (FFmpeg) decodes the formats pygame's mixer can't play (M4A / AAC)
@@ -64,6 +70,8 @@ except ImportError:
 AUDIO_EXTENSIONS = ('.mp3', '.wav', '.ogg', '.flac', '.aiff', '.aif', '.m4a', '.aac')
 # These can't be played by pygame directly: they are decoded to a temporary WAV first
 DECODED_EXTENSIONS = ('.m4a', '.aac')
+INVALID_FILENAME_CHARS = '<>:"/\\|?*'
+RESERVED_FILENAMES = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 DECODED_CACHE_DIRECTORY = os.path.join(tempfile.gettempdir(), "Sonara_decoded")
 AUDIO_FILETYPES_PATTERN = " ".join(f"*{ext}" for ext in AUDIO_EXTENSIONS)
 
@@ -144,6 +152,139 @@ def setup_logging():
 
 
 setup_logging()
+
+
+# ---- Opening songs from Windows ("Open with Sonara.exe", double-click, command line) ----
+def command_line_paths(arguments):
+    """The files / folders named on the command line (options that start with '-' are ignored)"""
+    return [a for a in arguments if a and not a.startswith("-")]
+
+
+class SingleInstance:
+    """Keeps to one Sonara window per install folder, like a normal media player.
+
+    The first Sonara to start owns a named Windows mutex and listens on a local (127.0.0.1) port. Its port and a
+    secret token are written to a small file in the user's profile. A Sonara started later (for example by
+    "Open with Sonara.exe" on another song) hands the song(s) over to the first one, which plays them, and quits.
+    Several songs opened at once start several Sonaras at once: the later ones wait for the first to be ready.
+    """
+
+    WAIT_SECONDS = 15   # how long a later Sonara waits for the first one to answer
+
+    def __init__(self, app_directory):
+        key = hashlib.sha1(os.path.normcase(app_directory).encode("utf-8", "replace")).hexdigest()[:12]
+        self.mutex_name = f"Local\\Sonara_{key}"
+        folder = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "Sonara")
+        self.info_file = os.path.join(folder, f"instance_{key}.json")
+        self.requests = queue.Queue()    # lists of paths handed over, for the main window to pick up
+        self.token = secrets.token_hex(16)
+        self.mutex = None
+        self.server = None
+
+    def acquire(self):
+        """True when no other Sonara of this folder is running (this one is the first)"""
+        if sys.platform != "win32":
+            return True
+        try:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CreateMutexW.restype = ctypes.c_void_p
+            kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+            self.mutex = kernel32.CreateMutexW(None, False, self.mutex_name)    # kept open until the process ends
+            return ctypes.get_last_error() != 183                               # 183 = ERROR_ALREADY_EXISTS
+        except Exception:
+            LOG.warning("Single-instance check failed", exc_info=True)
+            return True
+
+    def start_server(self):
+        """Listen for songs handed over by later Sonaras"""
+        try:
+            self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.server.bind(("127.0.0.1", 0))
+            self.server.listen(8)
+            os.makedirs(os.path.dirname(self.info_file), exist_ok=True)
+            temp = self.info_file + ".tmp"
+            with open(temp, "w", encoding="utf-8") as f:
+                json.dump({"port": self.server.getsockname()[1], "token": self.token, "pid": os.getpid()}, f)
+            os.replace(temp, self.info_file)
+            threading.Thread(target=self._serve, name="SonaraOpenRequests", daemon=True).start()
+            LOG.info(f"Listening for songs opened from Windows on 127.0.0.1:{self.server.getsockname()[1]}")
+        except Exception:
+            LOG.warning("Could not start the open-with listener", exc_info=True)
+            self.server = None
+
+    def _serve(self):
+        server = self.server
+        while server:
+            try:
+                connection, _ = server.accept()
+            except OSError:
+                return      # closed
+            try:
+                with connection:
+                    connection.settimeout(3)
+                    data = b""
+                    while len(data) < 262144 and not data.endswith(b"\n"):
+                        chunk = connection.recv(8192)
+                        if not chunk:
+                            break
+                        data += chunk
+                    message = json.loads(data.decode("utf-8"))
+                    if hmac.compare_digest(str(message.get("token", "")), self.token) and isinstance(message.get("paths"), list):
+                        self.requests.put([str(p) for p in message["paths"]][:1000])
+                        connection.sendall(b"ok\n")
+            except Exception:
+                LOG.debug("Ignored a bad open request", exc_info=True)
+
+    def send(self, paths):
+        """Hand `paths` to the first Sonara; True once it has accepted them"""
+        if sys.platform == "win32":
+            try:
+                ctypes.windll.user32.AllowSetForegroundWindow(-1)   # let it come to the front
+            except Exception:
+                pass
+        deadline = time.time() + self.WAIT_SECONDS
+        while time.time() < deadline:
+            try:
+                with open(self.info_file, "r", encoding="utf-8") as f:
+                    info = json.load(f)
+                with socket.create_connection(("127.0.0.1", int(info["port"])), timeout=3) as connection:
+                    connection.sendall((json.dumps({"token": info["token"], "paths": paths}) + "\n").encode("utf-8"))
+                    connection.settimeout(3)
+                    if connection.recv(16).startswith(b"ok"):
+                        return True
+            except (OSError, ValueError, KeyError):
+                pass        # the first Sonara isn't listening yet (or the file is from an old run)
+            time.sleep(0.25)
+        return False
+
+    def stop(self):
+        """Closing: stop listening and remove the file (only if it is ours)"""
+        try:
+            if self.server:
+                self.server.close()
+                self.server = None
+            with open(self.info_file, "r", encoding="utf-8") as f:
+                if json.load(f).get("token") == self.token:
+                    os.remove(self.info_file)
+        except Exception:
+            pass
+
+
+LAUNCH_PATHS = []        # songs named on the command line (set below when this file is run as the program)
+SINGLE_INSTANCE = None
+if __name__ == "__main__":
+    LAUNCH_PATHS = command_line_paths(sys.argv[1:])
+    SINGLE_INSTANCE = SingleInstance(APP_DIRECTORY)
+    if SINGLE_INSTANCE.acquire():
+        SINGLE_INSTANCE.start_server()
+        if LAUNCH_PATHS:
+            SINGLE_INSTANCE.requests.put(list(LAUNCH_PATHS))
+    elif SINGLE_INSTANCE.send(LAUNCH_PATHS):
+        LOG.info(f"Sonara is already running: handed over {len(LAUNCH_PATHS)} path(s) and quit")
+        sys.exit(0)
+    else:
+        LOG.warning("Another Sonara holds this folder but did not answer: starting a separate window")
+        SINGLE_INSTANCE = None
 
 # Initialize pygame mixer
 pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
@@ -895,6 +1036,121 @@ class SpaceBlackHole:
         self.delay = random.uniform(1.0, 3.0) if initial else random.uniform(8.0, 16.0)
 
 
+class MarqueeLabel(ctk.CTkLabel):
+    """A CTkLabel that scrolls its text (a news-ticker style marquee) when the text is wider than the label.
+
+    Text that fits is shown as it is. Longer text waits a moment, then moves one character at a time and
+    loops, with a small separator between the end of the text and its next start. The label has to be
+    given the full width it may use (pack fill="x" / grid sticky="ew"): it only ever shows what fits.
+    """
+    GAP = "     \u2022     "       # shown between the end of the text and its start
+    PAUSE_MS = 1800                 # wait at the start of every pass so the beginning can be read
+    STEP_MS = 120                   # time per character
+
+    def __init__(self, master, text="", **kwargs):
+        self._full_text = text
+        self._marquee_job = None
+        self._marquee_offset = 0
+        self._marquee_width = 0
+        super().__init__(master, text=text, **kwargs)
+        # on the frame itself: CTkLabel.bind would watch the inner label, whose size changes with the shown text
+        tk.Frame.bind(self, "<Configure>", self._on_marquee_configure, add="+")
+        self.after(50, self._marquee_restart)
+
+    def configure(self, require_redraw=False, **kwargs):
+        if "text" in kwargs:
+            self._full_text = kwargs.pop("text")
+            self._marquee_offset = 0
+            self._marquee_restart()
+            if not kwargs:
+                return
+        super().configure(require_redraw=require_redraw, **kwargs)
+
+    def cget(self, attribute_name):
+        if attribute_name == "text":
+            return self._full_text
+        return super().cget(attribute_name)
+
+    def _measure(self, text):
+        try:
+            return int(self._label.tk.call("font", "measure", self._label.cget("font"), text))
+        except Exception:
+            return len(text) * 8
+
+    def _available_width(self):
+        """Pixels the text may use, or 0 while the label isn't laid out yet"""
+        width = self.winfo_width()
+        if width < 40:
+            return 0
+        try:
+            inner = int(self._label.cget("padx"))
+        except Exception:
+            inner = 0
+        return width - 2 * inner - 6
+
+    def _set_shown(self, text):
+        super().configure(text=text)
+
+    def _fit(self, text, avail):
+        """The longest start of text that fits in avail pixels (always at least one character)"""
+        lo, hi = 1, len(text)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if self._measure(text[:mid]) <= avail:
+                lo = mid
+            else:
+                hi = mid - 1
+        return text[:lo]
+
+    def needs_scroll(self):
+        avail = self._available_width()
+        return bool(avail) and self._measure(self._full_text) > avail
+
+    def scroll_duration_ms(self):
+        """How long one full pass takes (0 if the text fits)"""
+        if not self.needs_scroll():
+            return 0
+        return self.PAUSE_MS + (len(self._full_text) + len(self.GAP)) * self.STEP_MS
+
+    def _on_marquee_configure(self, event=None):
+        width = self.winfo_width()
+        if width != self._marquee_width:
+            self._marquee_width = width
+            self._marquee_restart()
+
+    def _marquee_restart(self):
+        if self._marquee_job:
+            self.after_cancel(self._marquee_job)
+            self._marquee_job = None
+        try:
+            avail = self._available_width()
+            if not avail or self._measure(self._full_text) <= avail:
+                self._set_shown(self._full_text)
+                return
+            self._marquee_offset = 0
+            self._marquee_tick()
+        except Exception:
+            pass   # the widget is being destroyed
+
+    def _marquee_tick(self):
+        self._marquee_job = None
+        try:
+            avail = self._available_width()
+            if not avail or self._measure(self._full_text) <= avail:
+                self._set_shown(self._full_text)
+                return
+            if not self.winfo_viewable():       # on a tab that isn't showing: keep the place, check again later
+                self._marquee_job = self.after(500, self._marquee_tick)
+                return
+            loop = self._full_text + self.GAP
+            offset = self._marquee_offset % len(loop)
+            self._set_shown(self._fit((loop * 3)[offset:], avail))
+            self._marquee_offset = offset + 1
+            self._marquee_job = self.after(self.PAUSE_MS if offset == 0 else self.STEP_MS, self._marquee_tick)
+        except Exception:
+            pass   # the widget is being destroyed
+
+
 class WrapFrame(ctk.CTkFrame):
     """A row of widgets that wraps onto extra lines when there isn't enough width.
 
@@ -1190,12 +1446,18 @@ class MusicPlayer(ctk.CTk):
         self.bind("<Up>", self.on_up_key)
         self.bind("<Down>", self.on_down_key)
         self.bind("<Return>", self.on_enter_key)
+        # Alt+I or Alt+i opens the documentation (plain I is left alone, so it never clashes with typing or the browser)
+        self.bind_all("<Alt-i>", self.on_help_shortcut)
+        self.bind_all("<Alt-I>", self.on_help_shortcut)
 
         # Trace window lifecycle: closing, and minimize / maximize / restore
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
         self._last_window_state = None
         self.bind("<Configure>", self.log_window_state_change, add="+")
         LOG.info("Main window ready")
+        # Songs opened from Windows ("Open with Sonara.exe") arrive here, from the command line or from a later Sonara
+        self._last_open_time = 0.0
+        self.after(300, self.poll_open_requests)
 
         # Open maximized / minimized if chosen in Settings
         if self.startup_window_state == "Maximized":
@@ -1227,6 +1489,8 @@ class MusicPlayer(ctk.CTk):
             shutil.rmtree(DECODED_CACHE_DIRECTORY, ignore_errors=True)
         except Exception:
             LOG.debug("Could not clean the decoded-audio cache", exc_info=True)
+        if SINGLE_INSTANCE:
+            SINGLE_INSTANCE.stop()
         self.destroy()
 
     def report_callback_exception(self, exc_type, exc_value, exc_tb):
@@ -1564,10 +1828,10 @@ class MusicPlayer(ctk.CTk):
         if self.help_round_image:   # a touch bigger under the mouse
             self.help_button.bind("<Enter>", lambda e: self.help_button.configure(image=self.help_round_image_big))
             self.help_button.bind("<Leave>", lambda e: self.help_button.configure(image=self.help_round_image))
-        CreateToolTip(self.help_button, "Help - open the documentation for this page in your web browser")
+        CreateToolTip(self.help_button, "Help (Alt+I or Alt+i) - open the documentation for this page in your web browser")
 
         # Status bar at bottom
-        self.status_bar = ctk.CTkLabel(
+        self.status_bar = MarqueeLabel(
             self,
             text="Ready",
             height=30,
@@ -1596,6 +1860,53 @@ class MusicPlayer(ctk.CTk):
             return self.DOC_TOOL_PAGES.get(getattr(self, "selected_tool", None), "home.html#tools")
         return "home.html"
 
+    @staticmethod
+    def open_url_with_anchor(url):
+        """Open a page in the default web browser keeping its #anchor.
+
+        webbrowser.open() hands a file:// link to Windows' ShellExecute, which turns it into a plain file path
+        and drops the #anchor, so the page opened at the top. Here the default browser's own command (from the
+        registry) is run with the full link instead. Returns False when that isn't possible.
+        """
+        if sys.platform != "win32":
+            return False
+        try:
+            import winreg
+            import ctypes
+            from ctypes import wintypes
+            prog_id = None
+            for scheme in ("https", "http"):
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                        rf"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}\UserChoice") as key:
+                        prog_id = winreg.QueryValueEx(key, "ProgId")[0]
+                        break
+                except OSError:
+                    continue
+            if not prog_id:
+                return False
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, rf"{prog_id}\shell\open\command") as key:
+                command = winreg.QueryValueEx(key, "")[0]
+            if "%1" not in command:
+                return False
+            # Split the command line the way Windows does, then put the link where %1 is
+            argc = ctypes.c_int()
+            split = ctypes.windll.shell32.CommandLineToArgvW
+            split.restype = ctypes.POINTER(wintypes.LPWSTR)
+            split.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+            argv = split(command, ctypes.byref(argc))
+            args = [argv[i] for i in range(argc.value)]
+            ctypes.windll.kernel32.LocalFree(argv)
+            args = [a.replace("%1", url) for a in args if a != "%*"]
+            if not args or not os.path.isfile(args[0]):
+                return False
+            LOG.info(f"Opening the browser directly to keep the anchor: {args[0]}")
+            subprocess.Popen(args, close_fds=True)
+            return True
+        except Exception as e:
+            LOG.warning(f"Could not start the default browser directly ({e}), using webbrowser instead")
+            return False
+
     def open_help(self, page=None):
         """Open the local documentation (the 'documentation' folder next to the app) in the default web browser"""
         page = page or self.help_page_for_tab()
@@ -1609,12 +1920,111 @@ class MusicPlayer(ctk.CTk):
         url = doc_file.resolve().as_uri() + (f"#{anchor}" if anchor else "")
         LOG.info(f"Opening the documentation: {url}")
         try:
-            if not webbrowser.open(url):
+            if not (anchor and self.open_url_with_anchor(url)) and not webbrowser.open(url):
                 raise RuntimeError("no web browser accepted the page")
             self.show_status("Documentation opened in your web browser", 3000, "info")
         except Exception as e:
             LOG.error(f"Could not open the documentation: {e}")
             self.show_status(f"Could not open the documentation: {e}", 6000, "error")
+
+    def poll_open_requests(self):
+        """Pick up the songs handed over from Windows (command line or a later Sonara) and open them"""
+        try:
+            if SINGLE_INSTANCE:
+                while True:
+                    try:
+                        paths = SINGLE_INSTANCE.requests.get_nowait()
+                    except queue.Empty:
+                        break
+                    self.open_paths_in_player(paths)
+        except Exception:
+            LOG.error("Could not open the songs handed over from Windows", exc_info=True)
+        self.after(200, self.poll_open_requests)
+
+    def bring_window_to_front(self):
+        try:
+            if self.state() == "iconic":
+                self.state("normal")
+            self.lift()
+            self.attributes("-topmost", True)
+            self.after(200, lambda: self.attributes("-topmost", False))
+            self.focus_force()
+        except tk.TclError:
+            pass
+
+    def open_paths_in_player(self, paths):
+        """Open songs (or folders) given by Windows: add them to the playlist and play the first one right away,
+        like a normal media player. Songs that arrive within a moment of each other (several files opened at once)
+        are queued behind the first instead of interrupting it."""
+        LOG.info(f"Open from Windows: {paths}")
+        self.bring_window_to_front()
+        found, unsupported, missing = [], [], []
+        for raw in paths:
+            path = raw.strip().strip('"')
+            if not path:
+                continue
+            if os.path.isdir(path):
+                for root, _dirs, files in os.walk(path):
+                    found += [os.path.normpath(os.path.join(root, f)) for f in sorted(files)
+                              if f.lower().endswith(AUDIO_EXTENSIONS)]
+            elif os.path.isfile(path):
+                (found if path.lower().endswith(AUDIO_EXTENSIONS) else unsupported).append(os.path.normpath(path))
+            else:
+                missing.append(path)
+        if not paths:
+            return      # a second Sonara was started with nothing to open: just show this window
+        if not found:
+            problems = ([f"Not an audio file Sonara can play ({', '.join(e.lstrip('.') for e in AUDIO_EXTENSIONS)}):\n"
+                         + "\n".join(unsupported)] if unsupported else []) + (
+                       ["The file or folder could not be found:\n" + "\n".join(missing)] if missing else [])
+            self.show_status("⚠ Nothing to play in what was opened", 6000, "warning")
+            messagebox.showwarning("Open with Sonara", "Sonara could not open this:\n\n" + "\n\n".join(problems),
+                                   parent=self)
+            return
+
+        existing = {self._normalize_path(p): i for i, p in enumerate(self.playlist)}
+        first_index = None
+        added = 0
+        for path in found:
+            key = self._normalize_path(path)
+            if key not in existing:
+                self.playlist.append(path)
+                existing[key] = len(self.playlist) - 1
+                added += 1
+            if first_index is None:
+                first_index = existing[key]
+
+        # Songs opened together arrive within a moment of each other: only the first one starts playing
+        now = time.time()
+        play_now = now - self._last_open_time > 2.0
+        self._last_open_time = now
+        if self.search_active:
+            self.on_search_change(None)
+        if play_now:
+            self.current_track_index = first_index
+            self.select_tracks({first_index}, primary=first_index, anchor=first_index)
+            self.scroll_to_selected()
+            self.main_tabview.set("Player")
+            self.load_and_play()
+        else:
+            self.update_playlist_display()
+            self.show_status(f"✓ Added to the playlist: {os.path.basename(found[0])}"
+                             + (f" and {len(found) - 1} more" if len(found) > 1 else ""))
+        if self.auto_load_playlist and added:
+            self.save_playlist_to_file()
+        problems = []
+        if unsupported:
+            problems.append("These files are not audio files Sonara can play, so they were skipped:\n" + "\n".join(unsupported))
+        if missing:
+            problems.append("These could not be found:\n" + "\n".join(missing))
+        if problems:
+            messagebox.showwarning("Open with Sonara", "\n\n".join(problems), parent=self)
+
+    def on_help_shortcut(self, event=None):
+        """Alt+I or Alt+i: open the documentation page for the current tab, from any tab or widget"""
+        LOG.info("Alt+I or Alt+i pressed")
+        self.open_help()
+        return "break"
 
     def on_tab_changed(self):
         """Handle CTkTabview tab switches"""
@@ -1665,16 +2075,17 @@ class MusicPlayer(ctk.CTk):
         self.viz_canvas.pack(fill="both", expand=True, padx=10, pady=10)
 
         # Track info and controls
-        self.controls_frame = ctk.CTkFrame(self.player_content_frame)
+        self.controls_frame = ctk.CTkFrame(self.player_content_frame, fg_color=self.tabview_fg_color)
         self.controls_frame.grid(row=1, column=0, padx=10, pady=5, sticky="ew")
 
         # Track info
-        self.track_label = ctk.CTkLabel(
+        # Scrolls by itself when the song name is wider than the player
+        self.track_label = MarqueeLabel(
             self.controls_frame,
             text="No track loaded",
             font=ctk.CTkFont(size=16, weight="bold")
         )
-        self.track_label.pack(pady=(10, 5))
+        self.track_label.pack(fill="x", padx=20, pady=(10, 5))
 
         # Progress bar
         self.progress_frame = ctk.CTkFrame(self.controls_frame, fg_color="transparent")
@@ -1922,7 +2333,7 @@ class MusicPlayer(ctk.CTk):
         CreateToolTip(self.viz_fullscreen_button, "Expand the visualization to the whole screen (Esc to exit)")
 
         # Playlist section
-        self.playlist_frame = ctk.CTkFrame(self.player_content_frame)
+        self.playlist_frame = ctk.CTkFrame(self.player_content_frame, fg_color=self.tabview_fg_color)
         self.playlist_frame.grid(row=2, column=0, padx=10, pady=(5, 10), sticky="nsew")
 
         # Playlist header with icon and search
@@ -2079,7 +2490,8 @@ class MusicPlayer(ctk.CTk):
         self.playlist_box.bind("<Button-1>", self.playlist_single_click)  # Ctrl+click / Shift+click too
         self.playlist_box.bind("<Double-Button-1>", self.playlist_double_click)
         self.playlist_box.bind("<Button-3>", self.show_playlist_menu)      # right-click menu
-        self.playlist_box.bind("<Shift-F10>", self.show_playlist_menu)     # (and the keyboard way)
+        self.playlist_box.bind("<Alt-r>", self.show_playlist_menu)         # (and the keyboard way: Alt+R / Alt+r,
+        self.playlist_box.bind("<Alt-R>", self.show_playlist_menu)         #  Shift+F10 clashes with Windows)
         self.playlist_box.bind("<App>", self.show_playlist_menu)
 
         # Bind navigation keys directly to playlist box
@@ -2087,6 +2499,7 @@ class MusicPlayer(ctk.CTk):
         self.playlist_box.bind("<Down>", self.on_down_key)
         self.playlist_box.bind("<Return>", self.on_enter_key)
         self.playlist_box.bind("<Delete>", self.on_delete_key)
+        self.playlist_box.bind("<space>", lambda e: (self.on_space_key(e), "break")[1])   # play / pause, no space typed
         # Ctrl+A selects every song (on the playlist, or anywhere that isn't a text field)
         self.playlist_box.bind("<Control-a>", self.on_select_all_key)
         self.playlist_box.bind("<Control-A>", self.on_select_all_key)
@@ -2100,6 +2513,8 @@ class MusicPlayer(ctk.CTk):
         def on_key_press(e):
             if e.keysym in ["Up", "Down", "Return", "Delete", "Escape"] or (e.state & 0x4 and e.keysym.lower() == "a"):
                 return  # Allow these keys (and Ctrl+A)
+            if e.state & 0x20000:
+                return  # Alt+key (Windows' Alt bit): let Alt+I / Alt+i reach the application-wide Help shortcut
             return "break"  # Block all other keys
 
         self.playlist_box.bind("<Key>", on_key_press)
@@ -2421,6 +2836,14 @@ class MusicPlayer(ctk.CTk):
         )
         clear_saved_btn.pack(side="left", padx=5)
 
+        # Keyboard shortcuts: what each one does and where it works
+        ctk.CTkLabel(
+            self.settings_scroll,
+            text="Keyboard Shortcuts",
+            font=ctk.CTkFont(size=16, weight="bold")
+        ).pack(pady=(20, 10))
+        self.build_shortcuts_table(self.settings_scroll)
+
         # Apply button
         button_frame = ctk.CTkFrame(self.settings_scroll, fg_color=self.tabview_fg_color)
         button_frame.pack(pady=20)
@@ -2432,6 +2855,49 @@ class MusicPlayer(ctk.CTk):
             width=180
         )
         apply_btn.pack(padx=5)
+
+    # (keys, what it does, where it works) - shown in Settings and described in documentation/player.html
+    SHORTCUTS = [
+        ("Space", "Play / Pause", "Every tab, except while typing in a text box"),
+        ("Up / Down", "Move the selection in the playlist", "Player tab (also from the search box)"),
+        ("Enter", "Play / Pause the selected song", "Player tab (also from the search box)"),
+        ("Double-click", "Play the song", "Playlist"),
+        ("Ctrl+Click / Shift+Click", "Add a song to the selection / select a range", "Playlist"),
+        ("Ctrl+A", "Select all songs", "Player tab, except in a text box (there it selects the text)"),
+        ("Esc", "Deselect the selected songs", "Player tab, except while typing in a text box"),
+        ("Delete", "Remove the selected songs from the playlist", "Player tab, except while typing in a text box"),
+        ("Alt+R (or Alt+r) / Menu key", "Open the playlist right-click menu", "Playlist"),
+        ("Esc / Double-click", "Leave full screen", "Full Screen visualization"),
+        ("Alt+I (or Alt+i)", "Open the documentation page for the tab you are on", "Every tab, from anywhere in the window"),
+    ]
+
+    def build_shortcuts_table(self, parent):
+        """A card listing SHORTCUTS: the keys, what they do and where they work"""
+        card = ctk.CTkFrame(parent, fg_color=self.tabview_fg_color)
+        card.pack(fill="x", padx=20, pady=10)
+        card.grid_columnconfigure(0, weight=0)
+        card.grid_columnconfigure(1, weight=1, uniform="sc")
+        card.grid_columnconfigure(2, weight=1, uniform="sc")
+        wrapped = []
+        head_font = ctk.CTkFont(size=12, weight="bold")
+        for col, text in enumerate(("Shortcut", "What it does", "Where it works")):
+            ctk.CTkLabel(card, text=text, font=head_font, anchor="w", text_color=("#1f6aa5", "#6fb3e8")).grid(
+                row=0, column=col, sticky="w", padx=10, pady=(10, 4))
+        for row, (keys, action, where) in enumerate(self.SHORTCUTS, start=1):
+            ctk.CTkLabel(card, text=keys, font=head_font, anchor="w", justify="left").grid(
+                row=row, column=0, sticky="nw", padx=10, pady=3)
+            for col, text in ((1, action), (2, where)):
+                label = ctk.CTkLabel(card, text=text, anchor="w", justify="left", font=ctk.CTkFont(size=12))
+                label.grid(row=row, column=col, sticky="nw", padx=10, pady=3)
+                wrapped.append(label)
+
+        def rewrap(event=None):
+            # The two text columns share what the key column leaves, so long text wraps instead of being cut
+            keys_width = max((w.winfo_reqwidth() for w in card.grid_slaves(column=0)), default=0)
+            width = max(120, (card.winfo_width() - keys_width - 3 * 20) // 2)
+            for label in wrapped:
+                label.configure(wraplength=width)
+        card.bind("<Configure>", rewrap, add="+")
 
     def setup_info_tab(self):
         """Setup information tab"""
@@ -2580,7 +3046,7 @@ class MusicPlayer(ctk.CTk):
         author.pack(pady=(4, 10))
 
         ctk.CTkButton(
-            self.tab_about, text="Open documentation", image=self.help_image, compound="left",
+            self.tab_about, text="Open documentation (Alt+I/Alt+i)", image=self.help_image, compound="left",
             width=200, height=32, corner_radius=10, command=lambda: self.open_help("home.html")
         ).pack(pady=(0, 6))
 
@@ -2676,9 +3142,11 @@ class MusicPlayer(ctk.CTk):
 • Persistent settings
 • Open the app Normal, Maximized or Minimized
 • Playlist backup/restore
+• Open songs from Windows (Open with Sonara.exe): added to the playlist and played right away
+• Rename a song from the playlist right-click menu (the file on disk and the playlist)
 
 ❓ Help
-• The Help button (top right) opens the documentation in your web browser, on the page that matches the tab you are on
+• The Help button (top right), or Alt+I/Alt+i, opens the documentation in your web browser, on the page that matches the tab you are on
 • The documentation folder next to the app describes every feature and has a troubleshooting page
 
 📝 Logging & Troubleshooting
@@ -2803,6 +3271,9 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             color = ("#628F41", "#628F41")  # Green
 
         self.status_bar.configure(text=message, text_color=color)
+        self.update_idletasks()
+        # A message too long for the bar scrolls: keep it up for at least one full pass
+        duration = max(duration, self.status_bar.scroll_duration_ms() + 1500)
         # The status bar is the user's view of what happened, so keep it in the trace too
         LOG.log({"error": logging.ERROR, "warning": logging.WARNING}.get(status_type, logging.INFO),
                 f"Status: {message}")
@@ -3174,9 +3645,31 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
         return '\n'.join(cleaned_lines)
 
+    def typing_in_text_field(self, event):
+        """True while the key goes to a text field that can be edited (search box, Audio Extractor links, ...).
+        The playlist's own text box is read-only, so it doesn't count."""
+        widget = event.widget
+        if widget is getattr(getattr(self, "playlist_box", None), "_textbox", None):
+            return False
+        if isinstance(widget, (tk.Entry, tk.Text)):
+            try:
+                return str(widget.cget("state")) != "disabled"
+            except tk.TclError:
+                return True
+        return False
+
+    def player_keys_active(self, event, allow_search_box=False):
+        """The playlist keys only work on the Player tab, and not while typing in a text field
+        (except Up / Down / Enter in the search box, which move through the results)"""
+        if self.main_tabview.get() != "Player":
+            return False
+        if self.typing_in_text_field(event):
+            return allow_search_box and event.widget is getattr(self.search_entry, "_entry", None)
+        return True
+
     def on_delete_key(self, event):
         """Handle Delete key press"""
-        if isinstance(event.widget, tk.Entry):  # Delete inside the search box edits the text
+        if not self.player_keys_active(event):  # other tabs, or Delete while editing text
             return
         self.remove_selected_track()
 
@@ -3194,7 +3687,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
     def on_escape_key(self, event):
         """Esc: deselect the selected songs"""
-        if isinstance(event.widget, tk.Entry):  # leave Esc alone while typing in the search box
+        if not self.player_keys_active(event):  # other tabs, or Esc while typing in a text field
             return
         if self.selected_tracks or self.selected_track_index >= 0:
             LOG.info(f"Esc: deselecting {len(self.selected_tracks)} track(s)")
@@ -3204,10 +3697,8 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
     def on_select_all_key(self, event):
         """Ctrl+A: select every song shown in the playlist"""
-        widget = event.widget
-        if isinstance(widget, tk.Entry) or (
-                isinstance(widget, tk.Text) and widget is not self.playlist_box._textbox):
-            return  # in a text field Ctrl+A keeps its normal meaning (select the text)
+        if not self.player_keys_active(event):
+            return  # other tabs, or in a text field where Ctrl+A keeps its normal meaning (select the text)
         if not self.playlist:
             return "break"
         shown = self.filtered_playlist if self.search_active else self.playlist
@@ -3220,12 +3711,14 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
     def on_space_key(self, event):
         """Handle Space key press"""
-        # Only if focus is not in a text widget
-        if not isinstance(event.widget, ctk.CTkTextbox):
+        # Any tab, but not while typing (a space in the search box or a link box is just a space)
+        if not self.typing_in_text_field(event):
             self.toggle_play()
 
     def on_up_key(self, event):
         """Handle Up arrow key press"""
+        if not self.player_keys_active(event, allow_search_box=True):
+            return
         if self.playlist:
             if self.selected_track_index == -1:
                 self.selected_track_index = 0
@@ -3237,6 +3730,8 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
     def on_down_key(self, event):
         """Handle Down arrow key press"""
+        if not self.player_keys_active(event, allow_search_box=True):
+            return
         if self.playlist:
             if self.selected_track_index == -1:
                 self.selected_track_index = 0
@@ -3248,6 +3743,8 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
     def on_enter_key(self, event):
         """Handle Enter key press - play or pause selected track"""
+        if not self.player_keys_active(event, allow_search_box=True):
+            return
         if self.selected_track_index >= 0 and self.selected_track_index < len(self.playlist):
             # If the selected track is already playing, pause/unpause
             if self.current_track_index == self.selected_track_index:
@@ -3761,8 +4258,10 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         return cache[key]
 
     def show_playlist_menu(self, event):
-        """Right-click menu of the playlist: Remove selected, Track information, Add Files,
+        """Right-click menu of the playlist: Remove selected, Rename, Track information, Add Files,
         Add Folder, Clear All. A right-click on a song that isn't selected selects it first."""
+        if event.type != tk.EventType.ButtonPress and self.main_tabview.get() != "Player":
+            return "break"   # the key was pressed on another tab (the hidden playlist still has the focus)
         self.playlist_box._textbox.focus_set()
         try:
             if event.type == tk.EventType.ButtonPress:
@@ -3786,13 +4285,14 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         have_current = 0 <= self.current_track_index < len(self.playlist)
         can_info = have_current and (self.is_playing or self.is_paused)   # the playing or the paused track
 
-        def add(label, icon, command, enabled=True, tint=None):
+        def add(label, icon, command, enabled=True, tint=None, accelerator=None):
             img = self.menu_icon(icon, tint)
             menu.add_command(label="  " + label, image=img, compound="left" if img else "none", command=command,
-                             state="normal" if enabled else "disabled")
+                             state="normal" if enabled else "disabled", accelerator=accelerator)
 
         add("Remove selected" + (f" ({len(chosen)})" if len(chosen) > 1 else ""), "minus", self.remove_selected_track,
             bool(chosen))
+        add("Rename...", "rename", self.rename_selected_song, len(chosen) == 1)   # one song only
         add("Track information", "track_info", self.show_track_information, can_info)
         menu.add_separator()
         add("Add Files", "add_file", self.add_files)
@@ -3805,6 +4305,226 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         finally:
             menu.grab_release()
         return "break"
+
+    def ask_new_song_name(self, stem, ext):
+        """Small dialog asking for the new name of a song (the extension is shown but kept). Returns the text
+        typed, or None when cancelled."""
+        result = {"value": None}
+        win = ctk.CTkToplevel(self)
+        win.title("Rename song")
+        win.resizable(False, False)
+        win.transient(self)
+        # The same icon as the player (CTkToplevel sets its own icon about 200 ms after it opens, so set it after that)
+        icon_path = os.path.join(self.images_dir, "wave.ico")
+        if os.path.exists(icon_path):
+            win.after(250, lambda: win.winfo_exists() and win.iconbitmap(icon_path))
+
+        ctk.CTkLabel(win, text="New name for the song:", anchor="w").pack(fill="x", padx=20, pady=(18, 4))
+        row = ctk.CTkFrame(win, fg_color="transparent")
+        row.pack(fill="x", padx=20)
+        var = ctk.StringVar(value=stem)
+        entry = ctk.CTkEntry(row, textvariable=var, width=460)
+        entry.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(row, text=ext, text_color=("gray35", "gray65")).pack(side="left", padx=(6, 0))
+        ctk.CTkLabel(
+            win, anchor="w", justify="left", font=ctk.CTkFont(size=11), text_color=("gray35", "gray65"),
+            text="The file extension is kept. The file is renamed on disk and in the playlist."
+        ).pack(fill="x", padx=20, pady=(6, 0))
+
+        def accept(event=None):
+            result["value"] = var.get()
+            win.destroy()
+
+        def cancel(event=None):
+            win.destroy()
+
+        buttons = ctk.CTkFrame(win, fg_color="transparent")
+        buttons.pack(pady=16)
+        def button_icon(name):
+            try:
+                img = Image.open(os.path.join(self.images_dir, name + ".png")).convert("RGBA")
+                return ctk.CTkImage(light_image=img, dark_image=img, size=(18, 18))
+            except Exception:
+                return None
+        ctk.CTkButton(buttons, text="Rename", width=120, image=button_icon("rename"), compound="left",
+                      command=accept).pack(side="left", padx=6)
+        ctk.CTkButton(buttons, text="Cancel", width=120, image=button_icon("clear"), compound="left", command=cancel,
+                      fg_color=("gray60", "gray30"), hover_color=("gray50", "gray40")).pack(side="left", padx=6)
+        entry.bind("<Return>", accept)
+        win.bind("<Escape>", cancel)
+
+        # Centre over the player, then make it modal once it is on screen
+        win.update_idletasks()
+        w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+        x = self.winfo_rootx() + max(0, (self.winfo_width() - w) // 2)
+        y = self.winfo_rooty() + max(0, (self.winfo_height() - h) // 3)
+        win.geometry(f"+{x}+{y}")
+
+        def go_modal():
+            try:
+                win.grab_set()
+                win.focus_force()
+                entry.focus_set()
+                entry.select_range(0, "end")
+            except tk.TclError:
+                pass
+        win.after(150, go_modal)
+        self.wait_window(win)
+        return result["value"]
+
+    def rename_selected_song(self):
+        """Rename the one selected song: the file on disk and its entry in the playlist.
+
+        Problems that stop the rename (file missing, name taken, file in use...) are shown in a message box and
+        change nothing. Things that are only worth knowing (characters removed from the name, a lyrics file that
+        could not follow, playback that could not be resumed) are shown in a message box after the rename.
+        """
+        chosen = sorted(i for i in (self.selected_tracks or {self.selected_track_index}) if 0 <= i < len(self.playlist))
+        if len(chosen) != 1:
+            LOG.info(f"Rename ignored: {len(chosen)} songs selected")
+            messagebox.showinfo(
+                "Rename song",
+                "Select the song you want to rename in the playlist." if not chosen else
+                "Only one song can be renamed at a time.\n\nSelect a single song and try again.",
+                parent=self)
+            return
+        index = chosen[0]
+        old_path = self.playlist[index]
+        folder, old_name = os.path.split(old_path)
+        stem, ext = os.path.splitext(old_name)
+        LOG.info(f"Rename requested: {old_path}")
+
+        def fail(message):
+            LOG.error(f"Rename failed: {message}")
+            self.show_status(f"✗ Rename failed: {message.splitlines()[0]}", 6000, "error")
+            messagebox.showerror("Rename song - error", message, parent=self)
+
+        if not os.path.isfile(old_path):
+            fail(f"The file could not be found, so it cannot be renamed:\n\n{old_path}\n\n"
+                 "It may have been moved, renamed or deleted outside Sonara.")
+            return
+
+        typed = self.ask_new_song_name(stem, ext)
+        if typed is None:
+            LOG.info("Rename cancelled")
+            return
+
+        # Turn what was typed into a valid file name, remembering what had to change
+        warnings = []
+        new_stem = typed.strip()
+        if ext and new_stem.lower().endswith(ext.lower()):
+            new_stem = new_stem[:-len(ext)]               # the extension was typed too: keep just one
+        cleaned = "".join(c for c in new_stem if c not in INVALID_FILENAME_CHARS and ord(c) >= 32)
+        if cleaned != new_stem:
+            warnings.append(f"Characters that Windows does not allow in file names ({' '.join(INVALID_FILENAME_CHARS)}) "
+                            "were removed from the name.")
+        trimmed = cleaned.strip().rstrip(". ")
+        if trimmed != cleaned:
+            warnings.append("Spaces and dots at the end of the name were removed.")
+        new_stem = trimmed
+        if not new_stem:
+            fail("The new name is empty (or only had characters that are not allowed in file names).")
+            return
+        if new_stem.split(".")[0].upper() in RESERVED_FILENAMES:
+            fail(f"\"{new_stem}\" is a reserved name in Windows and cannot be used for a file.")
+            return
+        new_name = new_stem + ext
+        new_path = os.path.join(folder, new_name)
+        if len(new_path) > 259:
+            fail(f"The new path is too long ({len(new_path)} characters, Windows allows 259):\n\n{new_path}")
+            return
+        if new_name == old_name:
+            self.show_status("Name unchanged")
+            if warnings:
+                messagebox.showwarning("Rename song - warning", "The name is the same after cleaning, so nothing "
+                                       "was renamed.\n\n" + "\n".join(warnings), parent=self)
+            return
+        if os.path.exists(new_path) and not os.path.samefile(old_path, new_path):
+            fail(f"A file named \"{new_name}\" already exists in that folder:\n\n{folder}\n\n"
+                 "Choose another name.")
+            return
+
+        # A song that is loaded in the player is open, and Windows won't rename an open file: let go of it first
+        # and carry on from the same place afterwards. (M4A / AAC play from a decoded copy, so they stay free.)
+        # (The player keeps the last loaded song open even when it has stopped or finished.)
+        resume = None
+        if index == self.current_track_index and Path(old_path).suffix.lower() not in DECODED_EXTENSIONS:
+            if self.is_playing or self.is_paused:
+                if self.is_paused and self.track_length > 0:
+                    position = float(self.progress_slider.get()) / 100 * self.track_length
+                else:
+                    position = max(0.0, time.time() - self.track_start_time)
+                resume = (position, self.is_paused)
+            pygame.mixer.music.unload()
+
+        def reload_at(path):
+            """Load `path` again at the saved position; returns the error, if any"""
+            position, was_paused = resume
+            try:
+                pygame.mixer.music.load(self.playable_path(path))
+                pygame.mixer.music.play(start=position)
+                self.track_start_time = time.time() - position
+                if was_paused:
+                    pygame.mixer.music.pause()
+                return None
+            except Exception as e:
+                LOG.error("Could not resume playback after the rename", exc_info=True)
+                return e
+
+        try:
+            os.rename(old_path, new_path)
+        except OSError as e:
+            if resume and reload_at(old_path):
+                self.stop()
+            fail(f"The file could not be renamed:\n\n{old_path}\n\n{e.strerror or e}"
+                 + ("\n\nThe file may be open in another program." if isinstance(e, PermissionError) else ""))
+            return
+        LOG.info(f"Renamed on disk: {old_path} -> {new_path}")
+
+        # The playlist follows the file
+        self.playlist[index] = new_path
+        if old_path in self.track_durations:
+            self.track_durations[new_path] = self.track_durations.pop(old_path)
+        if index == self.current_track_index:
+            self.track_label.configure(text=new_name)
+            if resume:
+                error = reload_at(new_path)
+                if error:
+                    self.stop()
+                    warnings.append(f"The song was renamed, but playback could not be resumed ({error}). "
+                                    "Press Play to start it again.")
+
+        # A lyrics file named after the song follows it too
+        old_lrc = os.path.join(self.lyrics_folder, f"{stem}.lrc")
+        new_lrc = os.path.join(self.lyrics_folder, f"{new_stem}.lrc")
+        if os.path.isfile(old_lrc):
+            try:
+                if os.path.exists(new_lrc):
+                    warnings.append(f"The lyrics file \"{stem}.lrc\" was not renamed because \"{new_stem}.lrc\" "
+                                    "already exists in the lyrics folder.")
+                else:
+                    os.rename(old_lrc, new_lrc)
+                    LOG.info(f"Renamed lyrics file: {old_lrc} -> {new_lrc}")
+            except OSError as e:
+                warnings.append(f"The lyrics file \"{stem}.lrc\" could not be renamed: {e.strerror or e}")
+
+        if self.search_active:
+            self.on_search_change(None)
+        else:
+            self.update_playlist_display()
+        if self.auto_load_playlist:
+            self.save_playlist_to_file()
+        if index == self.current_track_index:
+            if self.lyrics_visible:
+                self.load_lyrics()
+            if self.main_tabview.get() == "Track information":
+                self.update_info_display()
+        self.show_status(f"✓ Renamed to: {new_name}")
+
+        if warnings:
+            LOG.warning("Rename warnings: " + " | ".join(warnings))
+            messagebox.showwarning("Rename song - warning",
+                                   f"The song was renamed to:\n{new_name}\n\n" + "\n\n".join(warnings), parent=self)
 
     def show_track_information(self):
         """Open the Track information tab (for the playing or paused track)"""
@@ -6671,11 +7391,11 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
         # Draw idle state
         center_y = height / 2
-        self.viz_canvas.create_line(
-            0, center_y, width, center_y,
-            fill="#333333",
-            width=2
-        )
+        #self.viz_canvas.create_line(
+            #0, center_y, width, center_y,
+            #fill="#333333",
+            #width=2
+        #)
 
         self.viz_canvas.create_text(
             width / 2, center_y,

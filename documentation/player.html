@@ -41,6 +41,17 @@ This page describes the <b>Player</b> tab and the <b>Track information</b> tab.
 <div class="callout-blue">M4A and AAC files are decoded with PyAV into a temporary WAV before they are played. If PyAV (the <b>av</b> package) is missing these files cannot be played, see <a href="troubleshooting.html#m4a">M4A / AAC does not play</a>.</div>
 
 
+<h4 id="open_with">Opening a song from Windows</h4>
+Sonara can be used like any media player. In Windows File Explorer, right-click an audio file, choose <b>Open with</b> and pick <b>Sonara.exe</b>. Sonara starts (or comes to the front if it is already running), adds the song to the playlist and <b>plays it right away</b>.
+<ul>
+<li>The first time, Sonara may not be in the <b>Open with</b> list: choose <b>Choose another app</b>, then <b>More apps</b> and <b>Look for another app on this PC</b>, and select <b>Sonara.exe</b>. Tick <b>Always use this app</b> to make Sonara the default player for that file type.</li>
+<li>There is only one Sonara window. Opening another song while Sonara is running sends the song to the running Sonara, which plays it, and no second window is opened.</li>
+<li>If you open several songs at once, they are all added to the playlist; one of them starts playing and the rest wait their turn in the playlist.</li>
+<li>A folder can be opened the same way: every supported audio file in it is added.</li>
+<li>If a file is not an audio file that Sonara can play, or cannot be found, a message box tells you. The playable files are still opened.</li>
+<li>The same works from a command prompt: <code>Sonara.exe "C:\Music\song.mp3"</code>.</li>
+</ul>
+
 <h4 id="playback">Playback controls</h4>
 <table>
 <thead><tr><th>Control</th><th>What it does</th></tr></thead>
@@ -48,6 +59,7 @@ This page describes the <b>Player</b> tab and the <b>Track information</b> tab.
 <tr><td>Large Play / Pause button</td><td>Starts the selected track, pauses it, or resumes it</td></tr>
 <tr><td>Stop</td><td>Stops playback</td></tr>
 <tr><td>Previous / Next</td><td>Goes to the previous or next track of the playlist</td></tr>
+<tr><td>Song name and status bar</td><td>A song name or status message that is too long for the window scrolls by itself, so you can read all of it</td></tr>
 <tr><td>Shuffle</td><td>Plays the playlist in random order</td></tr>
 <tr><td>Repeat</td><td>Repeats the current track</td></tr>
 <tr><td>Progress bar</td><td>Shows the position in the track. Click or drag it to jump to another position</td></tr>
@@ -67,7 +79,7 @@ When a track ends, the next one starts automatically if <i>Auto-advance to next 
 </ul>
 
 <h4 id="right_click_menu">Right-click menu</h4>
-Right-click anywhere in the playlist (or press <b>Shift+F10</b> / the Menu key). A right-click on a song that is not selected selects it first.
+Right-click anywhere in the playlist (or press <b>Alt+R</b> / the Menu key). A right-click on a song that is not selected selects it first.
 <center>
 <div class='click-zoom'>
 <label>
@@ -81,6 +93,7 @@ Right-click anywhere in the playlist (or press <b>Shift+F10</b> / the Menu key).
 <thead><tr><th>Entry</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td>Remove selected</td><td>Removes the selected tracks (the menu shows how many are selected)</td></tr>
+<tr><td>Rename...</td><td>Renames the selected song, see <a href="#rename">Renaming a song</a>. Enabled only while exactly one song is selected</td></tr>
 <tr><td>Track information</td><td>Opens the Track information tab. Enabled only while a track is playing or paused</td></tr>
 <tr><td>Add Files / Add Folder</td><td>Same as the buttons above the playlist</td></tr>
 <tr><td>Clear All</td><td>Empties the playlist</td></tr>
@@ -88,19 +101,31 @@ Right-click anywhere in the playlist (or press <b>Shift+F10</b> / the Menu key).
 </table>
 
 
+<h4 id="rename">Renaming a song</h4>
+Select <b>one</b> song and choose <b>Rename...</b> in the right-click menu. Type the new name (the file extension is kept) and press <b>Enter</b>. Sonara renames the file on disk and in the playlist, and the saved playlist follows. If a lyrics file with the old name is in the lyrics folder, it is renamed too.
+<ul>
+<li>The song that is playing (or paused) can be renamed: playback carries on from the same place.</li>
+<li>Only one song can be renamed at a time. With several songs selected, Rename is not available.</li>
+<li><b>Warnings:</b> if something was changed or could not follow, the song is still renamed and a message box tells you what happened: characters Windows does not allow in file names (&lt; &gt; : " / \ | ? *) are removed, spaces and dots at the end of the name are removed, a lyrics file could not be renamed, or playback could not be resumed.</li>
+<li><b>Errors:</b> if the file cannot be renamed, nothing changes and a message box explains why: the file no longer exists, a file with that name already exists in the folder, the name is empty or reserved by Windows (CON, NUL, COM1...), the new path is too long, or the file is in use by another program.</li>
+</ul>
+
 <h4 id="shortcuts">Keyboard shortcuts</h4>
+The same list is shown in <a href="settings.html#keyboard_shortcuts">Settings</a>.
 <table>
-<thead><tr><th>Key</th><th>Action</th></tr></thead>
+<thead><tr><th>Key</th><th>What it does</th><th>Where it works</th></tr></thead>
 <tbody>
-<tr><td>Space</td><td>Play / Pause</td></tr>
-<tr><td>Up / Down</td><td>Move the selection in the playlist</td></tr>
-<tr><td>Enter</td><td>Play / Pause the selected track</td></tr>
-<tr><td>Double-click</td><td>Play the track</td></tr>
-<tr><td>Ctrl+Click / Shift+Click</td><td>Add to the selection / select a range</td></tr>
-<tr><td>Ctrl+A</td><td>Select all tracks</td></tr>
-<tr><td>Esc</td><td>Deselect the selected tracks (or leave full screen)</td></tr>
-<tr><td>Delete</td><td>Remove every selected track</td></tr>
-<tr><td>Shift+F10 or Menu key</td><td>Open the playlist right-click menu</td></tr>
+<tr><td>Space</td><td>Play / Pause</td><td>Every tab, except while typing in a text box</td></tr>
+<tr><td>Up / Down</td><td>Move the selection in the playlist</td><td>Player tab (also from the search box)</td></tr>
+<tr><td>Enter</td><td>Play / Pause the selected song</td><td>Player tab (also from the search box)</td></tr>
+<tr><td>Double-click</td><td>Play the song</td><td>Playlist</td></tr>
+<tr><td>Ctrl+Click / Shift+Click</td><td>Add a song to the selection / select a range</td><td>Playlist</td></tr>
+<tr><td>Ctrl+A</td><td>Select all songs</td><td>Player tab, except in a text box (there it selects the text)</td></tr>
+<tr><td>Esc</td><td>Deselect the selected songs</td><td>Player tab, except while typing in a text box</td></tr>
+<tr><td>Delete</td><td>Remove the selected songs from the playlist</td><td>Player tab, except while typing in a text box</td></tr>
+<tr><td>Alt+R (or Alt+r) / Menu key</td><td>Open the playlist right-click menu</td><td>Playlist</td></tr>
+<tr><td>Esc / Double-click</td><td>Leave full screen</td><td>Full Screen visualization</td></tr>
+<tr><td>Alt+I (or Alt+i)</td><td>Open the documentation page for the tab you are on</td><td>Every tab, from anywhere in the window</td></tr>
 </tbody>
 </table>
 

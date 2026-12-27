@@ -7,9 +7,11 @@
         <li><a href="player.html">Player  <i class="arrow down"></i></a>
           <ul>
             <li><a href="player.html#adding_music">Adding music</a></li>
+            <li><a href="player.html#open_with">Opening from Windows</a></li>
             <li><a href="player.html#playback">Playback controls</a></li>
             <li><a href="player.html#playlist">Playlist</a></li>
             <li><a href="player.html#right_click_menu">Right-click menu</a></li>
+            <li><a href="player.html#rename">Renaming a song</a></li>
             <li><a href="player.html#shortcuts">Keyboard shortcuts</a></li>
             <li><a href="player.html#lyrics">Lyrics</a></li>
             <li><a href="player.html#track_information">Track information</a></li>
@@ -34,6 +36,7 @@
             <li><a href="settings.html#general">General</a></li>
             <li><a href="settings.html#file_locations">File Locations</a></li>
             <li><a href="settings.html#playlist_management">Playlist Management</a></li>
+            <li><a href="settings.html#keyboard_shortcuts">Keyboard Shortcuts</a></li>
           </ul>
         </li>
         <li><a href="home.html#tools">Tools  <i class="arrow down"></i></a>

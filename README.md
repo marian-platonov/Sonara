@@ -10,7 +10,9 @@ A Windows desktop music player with **10 live audio visualizations** that move w
 
 A standalone Windows desktop tool with no Python installation required - just extract the ZIP and run `Sonara.exe`.
 
-**Download:** [Sonara]([https://drive.google.com/file/d/1DTIHkEALIquiHa8s2kF0ANodf5mYPmFj/view?usp=sharing](https://drive.google.com/file/d/1-T6bWMBxrDCmB9u8MhraI-PXcEhtAh4_/view?usp=sharing))
+To play a song straight from Windows, right-click an audio file, choose **Open with** and pick `Sonara.exe` (the first time: **Choose another app**, **More apps**, **Look for another app on this PC**). The song is added to the playlist and plays right away.
+
+**Download:** [Sonara](https://drive.google.com/file/d/1-T6bWMBxrDCmB9u8MhraI-PXcEhtAh4_/view?usp=sharing)
 
 ---
 
@@ -19,7 +21,10 @@ A standalone Windows desktop tool with no Python installation required - just ex
 ### Player
 - Play, pause, stop, previous, next, shuffle, repeat, volume and a seekable progress bar
 - MP3, WAV, OGG, FLAC, AIFF, M4A and AAC (M4A / AAC are decoded with PyAV)
-- Playlist with search, multi-select (Ctrl+Click, Shift+Click, Ctrl+A), a right-click menu and keyboard shortcuts
+- Playlist with search, multi-select (Ctrl+Click, Shift+Click, Ctrl+A), a right-click menu and [keyboard shortcuts](#keyboard-shortcuts)
+- **Open with Sonara.exe**: choose Sonara in Windows' Open with menu and the song is added to the playlist and played right away. One window is kept: songs opened later go to the running Sonara
+- **Rename a song** from the right-click menu: the file on disk and the playlist entry are renamed together, with a message box for any warning or error
+- A song name or status message that is too long for the window scrolls by itself
 - The playlist and settings are saved automatically
 - Lyrics from `.lrc` files, or fetched from the internet
 - **Track information** tab with the details of the playing track
@@ -35,11 +40,41 @@ The Solar system has a turning, fiery Sun with rays and solar flares, planets th
 - **Audio File Converter** - converts audio files, or a whole folder, from one format to another, saving the results in a folder of your choice or next to the originals
 
 ### Help
-The round **?** button opens the local documentation on the page that matches the current tab. The documentation covers every feature and has a troubleshooting page.
+The round **?** button (or **Alt+I**) opens the local documentation on the page that matches the current tab. The documentation covers every feature and has a troubleshooting page.
+
+### Keyboard shortcuts
+The same list is shown at the bottom of the **Settings** tab.
+
+| Shortcut | What it does | Where it works |
+|---|---|---|
+| Space | Play / Pause | Every tab, except while typing in a text box |
+| Up / Down | Move the selection in the playlist | Player tab (also from the search box) |
+| Enter | Play / Pause the selected song | Player tab (also from the search box) |
+| Double-click | Play the song | Playlist |
+| Ctrl+Click / Shift+Click | Add a song to the selection / select a range | Playlist |
+| Ctrl+A | Select all songs | Player tab, except in a text box (there it selects the text) |
+| Esc | Deselect the selected songs | Player tab, except while typing in a text box |
+| Delete | Remove the selected songs from the playlist | Player tab, except while typing in a text box |
+| Alt+R (or Alt+r) / Menu key | Open the playlist right-click menu | Playlist |
+| Esc / Double-click | Leave full screen | Full Screen visualization |
+| Alt+I (or Alt+i) | Open the documentation page for the tab you are on | Every tab, from anywhere in the window |
 
 ---
 
 ## Screenshots
+
+### Settings and Track information
+
+<table>
+<tr>
+<td width="50%"><b>Settings</b><br><img src="documentation/images/settings.png" alt="Settings tab" width="100%"></td>
+<td width="50%"><b>Keyboard Shortcuts (bottom of Settings)</b><br><img src="documentation/images/settings_shortcuts.png" alt="Keyboard Shortcuts in the Settings tab" width="100%"></td>
+</tr>
+<tr>
+<td width="50%"><b>Track information</b><br><img src="documentation/images/track_information.png" alt="Track information tab" width="100%"></td>
+<td width="50%"><b>Playlist right-click menu</b><br><img src="documentation/images/playlist_menu.png" alt="Playlist right-click menu with Rename" width="100%"></td>
+</tr>
+</table>
 
 ### Tools
 
@@ -84,6 +119,7 @@ Or run `python launcher.py`, which checks the required libraries, offers to inst
 | customtkinter | Windows, buttons and themes |
 | pygame-ce | Audio playback |
 | numpy, Pillow | Audio analysis and drawing the visualizations |
+| scipy | Hilbert transform for the Amplitude visualization (optional, a simpler method is used without it) |
 | mutagen | Track length, sample rate and tags |
 | av (PyAV) | Playing M4A / AAC and converting audio |
 | yt-dlp, yt-dlp-ejs | Downloading audio from web links (Node.js is recommended for YouTube) |
@@ -101,13 +137,54 @@ Sonara keeps its settings, playlist, logs, lyrics and extracted / converted file
 ## Project structure
 
 ```
-music_player.py      Main application (player, visualizations, settings)
+music_player.py      Main application (player, visualizations, settings, Open with, help)
 audio_extractor.py   Audio Extractor tool
 audio_converter.py   Audio File Converter tool
 launcher.py          Checks the dependencies, then starts the player
 requirements.txt     Python dependencies
 images/              Icons used by the program
 documentation/       Local HTML documentation (opened by the Help button)
+```
+
+### Tool diagram
+
+How the parts of Sonara fit together:
+
+```mermaid
+flowchart TB
+    user(["User"])
+    explorer["Windows Explorer<br/>Open with Sonara.exe"]
+    single["Single instance check<br/>one window, later songs are handed over"]
+    launcher["launcher.py<br/>optional start-up check"]
+
+    subgraph app ["music_player.py - the Sonara application"]
+        window["Main window<br/>CustomTkinter"]
+        player["Player<br/>playlist, controls, lyrics"]
+        settings["Settings<br/>options, shortcuts"]
+        info["Track information"]
+        tools["Tools"]
+        about["About"]
+    end
+
+    engine["Playback<br/>pygame-ce, PyAV"]
+    viz["10 visualizations<br/>numpy, scipy, Pillow"]
+    extractor["audio_extractor.py<br/>yt-dlp, PyAV"]
+    converter["audio_converter.py<br/>PyAV"]
+    docs["documentation/<br/>local HTML help"]
+    music[("Audio files")]
+    data[("settings.json, playlist.json<br/>logs, lyrics")]
+    out[("downloads/, converted/")]
+
+    user --> window
+    explorer --> single --> window
+    launcher --> window
+    window --> player & settings & info & tools & about
+    player --> engine & viz
+    engine --> music
+    tools --> extractor & converter
+    extractor & converter --> out
+    player & settings --> data
+    window -. "Help button, Alt+I" .-> docs
 ```
 
 ---
