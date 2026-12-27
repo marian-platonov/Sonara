@@ -1497,6 +1497,8 @@ class MusicPlayer(ctk.CTk):
         self._video_tick_job = None
         self._video_sized = False
         self.play_offset = 0.0          # where in the track the mixer's clock starts (after a seek)
+        self.viz_expanded = False       # the visualization / video area is enlarged inside the window
+        self.fs_controls = None         # the control bar of the full-screen window (None when not full screen)
 
         # Multi-colored 3D bubbles drawn underneath the visualization
         self.bubbles = [Bubble(initial=True) for _ in range(BUBBLE_COUNT)]
@@ -2171,8 +2173,9 @@ class MusicPlayer(ctk.CTk):
         try:
             self.viz_canvas.delete("all")
             main = self.main_viz_canvas()
-            if main.winfo_exists() and int(main.cget("height")) != 280:
-                main.configure(height=280)
+            base = self.viz_height_limits()[0]
+            if main.winfo_exists() and int(main.cget("height")) != base:
+                main.configure(height=base)
                 self.schedule_playlist_fit()
         except tk.TclError:
             pass
@@ -2195,7 +2198,8 @@ class MusicPlayer(ctk.CTk):
             # Give the player area the video's shape (the full-screen window already has its own size)
             if not self._video_sized and player.width and canvas is self.main_viz_canvas():
                 self._video_sized = True
-                wanted = int(min(max(canvas.winfo_width() * player.height / player.width, 280), 560))
+                low, high = self.viz_height_limits()
+                wanted = int(min(max(canvas.winfo_width() * player.height / player.width, low), high))
                 if wanted != int(canvas.cget("height")):
                     canvas.configure(height=wanted)
                     self.schedule_playlist_fit()
@@ -2285,6 +2289,9 @@ class MusicPlayer(ctk.CTk):
             height=280
         )
         self.viz_canvas.pack(fill="both", expand=True, padx=10, pady=10)
+        # Right-click: Full Screen / Enlarge / Restore; double-click: Full Screen
+        self.viz_canvas.bind("<Button-3>", self.show_viz_menu)
+        self.viz_canvas.bind("<Double-Button-1>", lambda e: self.enter_viz_fullscreen())
 
         # Track info and controls
         self.controls_frame = ctk.CTkFrame(self.player_content_frame, fg_color=self.tabview_fg_color)
@@ -2543,6 +2550,19 @@ class MusicPlayer(ctk.CTk):
         )
         self.viz_mode_wrap.add(self.viz_fullscreen_button, padx=(0, 10), pady=2)
         CreateToolTip(self.viz_fullscreen_button, "Expand the visualization to the whole screen (Esc to exit)")
+
+        # Enlarge / restore the visualization (or video) inside the window
+        expand_icon = self.ctk_icon("expand")
+        self.viz_expand_button = ctk.CTkButton(
+            self.viz_mode_frame,
+            text=" Enlarge" if expand_icon else "Enlarge",
+            image=expand_icon,
+            compound="left",
+            command=self.toggle_viz_expanded,
+            width=110
+        )
+        self.viz_mode_wrap.add(self.viz_expand_button, padx=(0, 10), pady=2)
+        CreateToolTip(self.viz_expand_button, "Make the visualization / video area taller; click again to restore the original size")
 
         # Playlist section
         self.playlist_frame = ctk.CTkFrame(self.player_content_frame, fg_color=self.tabview_fg_color)
@@ -3079,7 +3099,13 @@ class MusicPlayer(ctk.CTk):
         ("Esc", "Deselect the selected songs", "Player tab, except while typing in a text box"),
         ("Delete", "Remove the selected songs from the playlist", "Player tab, except while typing in a text box"),
         ("Alt+R (or Alt+r) / Menu key", "Open the playlist right-click menu", "Playlist"),
-        ("Esc / Double-click", "Leave full screen", "Full Screen visualization"),
+        ("Double-click / Right-click", "Open Full Screen / show a menu: Full Screen, Enlarge, Restore original size",
+         "Visualization or video area"),
+        ("Esc / Double-click", "Leave Full Screen", "Full Screen visualization or video"),
+        ("Space / Left / Right / Up / Down", "Play / Pause, jump back or forward 5 seconds, volume up or down",
+         "Full Screen visualization or video"),
+        ("Move the mouse", "Show the playback controls again (they hide after 3 seconds without movement)",
+         "Full Screen visualization or video"),
         ("Alt+I (or Alt+i)", "Open the documentation page for the tab you are on", "Every tab, from anywhere in the window"),
     ]
 
@@ -5287,10 +5313,8 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                 self.play_button.configure(text="⏸")
             self.viz_running = True
 
-            # Adjust track start time for the paused duration
-            if self.track_length > 0:
-                elapsed = time.time() - self.track_start_time
-                self.track_start_time = time.time() - elapsed
+            # The time spent paused doesn't count: restart the elapsed-time clock from where the sound stopped
+            self.track_start_time = time.time() - self.media_position()
 
             self.show_status("▶ Resumed", status_type="info")
         else:
@@ -5440,31 +5464,40 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         """Called when user releases mouse from slider"""
         if self.seeking and self.is_playing and self.track_length > 0:
             value = self.progress_slider.get()
-            position = (float(value) / 100) * self.track_length
-
-            # Stop current playback
-            pygame.mixer.music.stop()
-
-            # Reload and play from new position
-            if 0 <= self.current_track_index < len(self.playlist):
-                track = self.playlist[self.current_track_index]
-                try:
-                    pygame.mixer.music.load(self.playable_path(track))
-                    pygame.mixer.music.play(start=position)
-                    self.track_start_time = time.time() - position
-                    self.play_offset = position
-                    self.seek_video(position)
-
-                    if self.is_paused:
-                        pygame.mixer.music.pause()
-
-                    self.show_status(f"⏩ Seeked to {self.format_time(position)}")
-                except Exception as e:
-                    error_msg = f"Error seeking: {str(e)}"
-                    LOG.error(error_msg, exc_info=True)
-                    self.show_status(f"✗ {error_msg}", duration=5000, status_type="error")
-
+            self.seek_to((float(value) / 100) * self.track_length)
         self.seeking = False
+
+    def seek_to(self, position):
+        """Jump to `position` seconds in the track that is playing (or paused); used by the progress slider,
+        the full-screen slider and the full-screen arrow keys"""
+        if not (self.is_playing and self.track_length > 0 and 0 <= self.current_track_index < len(self.playlist)):
+            return
+        position = min(max(float(position), 0.0), max(self.track_length - 0.5, 0.0))
+        track = self.playlist[self.current_track_index]
+        pygame.mixer.music.stop()               # Reload and play from the new position
+        try:
+            pygame.mixer.music.load(self.playable_path(track))
+            pygame.mixer.music.play(start=position)
+            self.track_start_time = time.time() - position
+            self.play_offset = position
+            self.seek_video(position)
+
+            if self.is_paused:
+                pygame.mixer.music.pause()
+
+            # The progress loop is idle while paused, so show the new position right away
+            self.progress_slider.set(position / self.track_length * 100)
+            self.time_label_start.configure(text=self.format_time(position))
+            self.show_status(f"⏩ Seeked to {self.format_time(position)}")
+        except Exception as e:
+            error_msg = f"Error seeking: {str(e)}"
+            LOG.error(error_msg, exc_info=True)
+            self.show_status(f"✗ {error_msg}", duration=5000, status_type="error")
+
+    def seek_relative(self, seconds):
+        """Jump forward (positive) or back (negative) from where the sound is now"""
+        if self.is_playing and self.track_length > 0:
+            self.seek_to(self.media_position() + seconds)
 
     def schedule_playlist_fit(self):
         """Coalesce resize events into a single playlist height adjustment"""
@@ -5491,8 +5524,84 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         except Exception as e:
             LOG.warning(f"Playlist fit error: {e}", exc_info=True)
 
+    # ---- Visualization / video area: enlarge in the window, full screen, right-click menu ----
+
+    def viz_height_limits(self):
+        """(lowest, highest) height of the visualization / video area in the window; a video picks its own height
+        between them, a visualization uses the lowest"""
+        return (520, 900) if self.viz_expanded else (280, 560)
+
+    def ctk_icon(self, name, size=(18, 18)):
+        """A CTkImage made from images/<name>.png (None when the file is missing)"""
+        cache = self.__dict__.setdefault("_ctk_icons", {})
+        key = (name, size)
+        if key not in cache:
+            try:
+                im = Image.open(os.path.join(self.images_dir, name + ".png")).convert("RGBA")
+                cache[key] = ctk.CTkImage(light_image=im, dark_image=im, size=size)
+            except Exception:
+                LOG.debug(f"Icon {name} not available", exc_info=True)
+                cache[key] = None
+        return cache[key]
+
+    def toggle_viz_expanded(self):
+        self.set_viz_expanded(not self.viz_expanded)
+
+    def set_viz_expanded(self, expanded):
+        """Make the visualization / video area taller in the player window, or back to its original size"""
+        LOG.info(f"Visualization area {'enlarged' if expanded else 'restored to its original size'}")
+        self.viz_expanded = bool(expanded)
+        try:
+            canvas = self.main_viz_canvas()
+            player = self.video_player
+            if player is not None and player.width:
+                self._video_sized = False        # video_tick gives it the video's shape within the new limits
+            else:
+                canvas.configure(height=self.viz_height_limits()[0])
+            icon = self.ctk_icon("restore" if self.viz_expanded else "expand")
+            label = "Restore size" if self.viz_expanded else "Enlarge"
+            self.viz_expand_button.configure(text=(" " + label) if icon else label, image=icon)
+            self.matrix_size = None              # let the matrix rain rebuild for the new size
+            self.schedule_playlist_fit()
+        except tk.TclError:
+            pass
+
+    def show_viz_menu(self, event):
+        """Right-click menu of the visualization / video area"""
+        win = getattr(self, "viz_fullscreen_window", None)
+        light = ctk.get_appearance_mode() == "Light" and win is None
+        bg, fg, active_bg, active_fg = (("#f4f4f4", "#1a1a1a", "#3a7ebf", "#ffffff") if light else
+                                        ("#2b2b2b", "#e6e6e6", "#1f6aa5", "#ffffff"))
+        menu = tk.Menu(win or self, tearoff=0, bg=bg, fg=fg, activebackground=active_bg, activeforeground=active_fg,
+                       bd=0, relief="flat", activeborderwidth=0, font=("Segoe UI", 10))
+
+        def add(label, icon, command, accelerator=None):
+            img = self.menu_icon(icon)
+            menu.add_command(label="  " + label, image=img, compound="left" if img else "none", command=command,
+                             accelerator=accelerator)
+
+        if win is not None:
+            add("Exit Full Screen", "restore", self.exit_viz_fullscreen, "Esc")
+            menu.add_separator()
+            playing = self.is_playing and not self.is_paused
+            add("Pause" if playing else "Play", "pause" if playing else "play", self.toggle_play, "Space")
+            self.fs_show()
+        else:
+            add("Full Screen", "fullscreen", self.enter_viz_fullscreen, "Double-click")
+            if self.viz_expanded:
+                add("Restore original size", "restore", self.toggle_viz_expanded)
+            else:
+                add("Enlarge", "expand", self.toggle_viz_expanded)
+        self._viz_menu = menu
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+        return "break"
+
     def enter_viz_fullscreen(self):
-        """Show the visualization on a borderless full-screen window (Esc to exit)"""
+        """Show the visualization (or the video) on a borderless full-screen window, with a control bar that hides
+        itself when the mouse stands still (Esc to exit)"""
         LOG.info("Entering full-screen visualization")
         if getattr(self, "viz_fullscreen_window", None) is not None:
             return
@@ -5507,7 +5616,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         canvas.pack(fill="both", expand=True)
 
         hint = tk.Label(
-            win, text="Press Esc (or double-click) to exit full screen",
+            win, text="Press Esc (or double-click) to exit full screen  -  right-click for the menu",
             bg="#0a0a0a", fg="#888888", font=("Arial", 12)
         )
         hint.place(relx=0.5, y=15, anchor="n")
@@ -5515,12 +5624,19 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
         win.bind("<Escape>", lambda e: self.exit_viz_fullscreen())
         canvas.bind("<Double-Button-1>", lambda e: self.exit_viz_fullscreen())
+        canvas.bind("<Button-3>", self.show_viz_menu)
+        win.bind("<space>", lambda e: (self.toggle_play(), self.fs_show(), "break")[2])
+        win.bind("<Left>", lambda e: (self.seek_relative(-5), self.fs_show(), "break")[2])
+        win.bind("<Right>", lambda e: (self.seek_relative(5), self.fs_show(), "break")[2])
+        win.bind("<Up>", lambda e: (self.nudge_volume(0.05), self.fs_show(), "break")[2])
+        win.bind("<Down>", lambda e: (self.nudge_volume(-0.05), self.fs_show(), "break")[2])
         win.protocol("WM_DELETE_WINDOW", self.exit_viz_fullscreen)
 
         # All draw_* methods render to self.viz_canvas, so just point it at the new canvas
         self.viz_canvas_normal = self.viz_canvas
         self.viz_canvas = canvas
         self.viz_fullscreen_window = win
+        self.build_fullscreen_controls(win, canvas)
         win.focus_force()
 
     def exit_viz_fullscreen(self):
@@ -5529,11 +5645,192 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         win = getattr(self, "viz_fullscreen_window", None)
         if win is None:
             return
+        self.fs_controls = None                  # stops the control bar's timer
+        self.seeking = False
         self.viz_canvas = self.viz_canvas_normal
         self.viz_fullscreen_window = None
         win.destroy()
         self.matrix_size = None  # force matrix rain to rebuild for the smaller canvas
         self.focus_force()
+
+    FULLSCREEN_HIDE_AFTER = 3.0   # seconds without mouse movement before the full-screen controls hide
+
+    def build_fullscreen_controls(self, win, canvas):
+        """The control bar along the bottom of the full-screen window: time and seek slider, previous / play-pause /
+        stop / next, volume and Exit Full Screen. It hides after FULLSCREEN_HIDE_AFTER seconds without mouse movement
+        and shows again as soon as the mouse moves."""
+        light_text = "#e6e6e6"
+        bar = ctk.CTkFrame(win, fg_color="#151515", corner_radius=0)
+
+        top = ctk.CTkFrame(bar, fg_color="transparent")
+        top.pack(fill="x", padx=24, pady=(14, 2))
+        start = ctk.CTkLabel(top, text=self.time_label_start.cget("text"), width=56, text_color=light_text)
+        start.pack(side="left")
+        end = ctk.CTkLabel(top, text=self.time_label_end.cget("text"), width=56, text_color=light_text)
+        end.pack(side="right")
+        slider = ctk.CTkSlider(top, from_=0, to=100, fg_color="#3a3a3a", command=self.fs_slider_moved)
+        slider.pack(side="left", fill="x", expand=True, padx=8)
+        slider.set(self.progress_slider.get())
+        slider.bind("<ButtonPress-1>", self.fs_slider_pressed)
+        slider.bind("<ButtonRelease-1>", self.fs_slider_released)
+
+        row = ctk.CTkFrame(bar, fg_color="transparent")
+        row.pack(fill="x", padx=24, pady=(4, 14))
+        row.grid_columnconfigure(0, weight=1, uniform="fs")
+        row.grid_columnconfigure(2, weight=1, uniform="fs")
+
+        def button(parent, image, text, command, width, height=38, size=18):
+            return ctk.CTkButton(parent, text="" if image else text, image=image, width=width, height=height,
+                                 font=ctk.CTkFont(size=size), command=command)
+
+        # volume (left)
+        volume_box = ctk.CTkFrame(row, fg_color="transparent")
+        volume_box.grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(volume_box, text="" if self.volume_image else "🔊", image=self.volume_image,
+                     text_color=light_text).pack(side="left", padx=(0, 6))
+        volume = ctk.CTkSlider(volume_box, from_=0, to=1, width=150, fg_color="#3a3a3a", command=self.fs_volume_moved)
+        volume.pack(side="left")
+        volume.set(self.volume)
+        percent = ctk.CTkLabel(volume_box, text=f"{int(self.volume * 100)}%", width=44, text_color=light_text)
+        percent.pack(side="left", padx=(6, 0))
+
+        # transport (centre)
+        transport = ctk.CTkFrame(row, fg_color="transparent")
+        transport.grid(row=0, column=1)
+        button(transport, self.fast_backward_image, "⏮", self.previous_track, 60).pack(side="left", padx=5)
+        playing = self.is_playing and not self.is_paused
+        play = button(transport, self.pause_image if playing else self.play_image, "⏸" if playing else "▶",
+                      self.toggle_play, 80, height=46, size=24)
+        play.pack(side="left", padx=5)
+        button(transport, self.stop_image, "⏹", self.stop, 60).pack(side="left", padx=5)
+        button(transport, self.fast_forward_image, "⏭", self.next_track, 60).pack(side="left", padx=5)
+
+        # exit (right)
+        restore = self.ctk_icon("restore")
+        exit_button = ctk.CTkButton(row, text=" Exit Full Screen" if restore else "Exit Full Screen", image=restore,
+                                    compound="left", width=150, height=38, command=self.exit_viz_fullscreen)
+        exit_button.grid(row=0, column=2, sticky="e")
+
+        fs = {"win": win, "canvas": canvas, "bar": bar, "start": start, "end": end, "slider": slider,
+              "play": play, "volume": volume, "percent": percent, "dragging": False, "visible": False,
+              "last_move": time.monotonic(), "pointer": None, "playing": playing}
+        self.fs_controls = fs
+        win.bind("<Motion>", self.fs_on_motion)
+        win.bind("<ButtonPress>", lambda e: self.fs_show(), add="+")
+        self.fs_show()
+        self.fs_tick(fs)
+
+    def fs_show(self):
+        """Show the full-screen controls (and the mouse pointer) and restart the 'hide when idle' wait"""
+        fs = self.fs_controls
+        if fs is None:
+            return
+        fs["last_move"] = time.monotonic()
+        if not fs["visible"]:
+            fs["visible"] = True
+            fs["bar"].place(relx=0, rely=1.0, relwidth=1.0, anchor="sw")
+            fs["win"].configure(cursor="arrow")
+            fs["canvas"].configure(cursor="arrow")
+            self.fs_refresh(fs)
+
+    def fs_hide(self):
+        """Hide the full-screen controls and the mouse pointer"""
+        fs = self.fs_controls
+        if fs is None or not fs["visible"]:
+            return
+        fs["visible"] = False
+        fs["bar"].place_forget()
+        fs["win"].configure(cursor="none")
+        fs["canvas"].configure(cursor="none")
+
+    def fs_on_motion(self, event):
+        """Mouse moved in the full-screen window: show the controls (tiny jitters of 1 px are ignored)"""
+        fs = self.fs_controls
+        if fs is None:
+            return
+        last = fs["pointer"]
+        if last is None or abs(event.x_root - last[0]) >= 2 or abs(event.y_root - last[1]) >= 2:
+            fs["pointer"] = (event.x_root, event.y_root)
+            self.fs_show()
+
+    def fs_refresh(self, fs):
+        """Copy the player's state (position, play/pause, volume) onto the full-screen controls"""
+        if not fs["dragging"]:
+            value = self.progress_slider.get()
+            if abs(fs["slider"].get() - value) > 0.05:
+                fs["slider"].set(value)
+            for key, source in (("start", self.time_label_start), ("end", self.time_label_end)):
+                text = source.cget("text")
+                if fs[key].cget("text") != text:
+                    fs[key].configure(text=text)
+        playing = self.is_playing and not self.is_paused
+        if playing != fs["playing"]:
+            fs["playing"] = playing
+            image = self.pause_image if playing else self.play_image
+            if image:
+                fs["play"].configure(image=image)
+            else:
+                fs["play"].configure(text="⏸" if playing else "▶")
+        if abs(fs["volume"].get() - self.volume) > 0.01:
+            fs["volume"].set(self.volume)
+        percent = f"{int(self.volume * 100)}%"
+        if fs["percent"].cget("text") != percent:
+            fs["percent"].configure(text=percent)
+
+    def fs_tick(self, fs):
+        """Every 100 ms: keep the controls up to date and hide them after a few seconds without mouse movement"""
+        if self.fs_controls is not fs:
+            return
+        try:
+            win = fs["win"]
+            if not win.winfo_exists():
+                return
+            if fs["visible"]:
+                self.fs_refresh(fs)
+                if not fs["dragging"]:
+                    bar = fs["bar"]
+                    x, y = win.winfo_pointerxy()
+                    left, top = bar.winfo_rootx(), bar.winfo_rooty()
+                    if left <= x < left + bar.winfo_width() and top <= y < top + bar.winfo_height():
+                        fs["last_move"] = time.monotonic()           # the pointer rests on the bar: keep it
+                    elif time.monotonic() - fs["last_move"] >= self.FULLSCREEN_HIDE_AFTER:
+                        self.fs_hide()
+            win.after(100, lambda: self.fs_tick(fs))
+        except tk.TclError:
+            pass
+
+    def fs_slider_pressed(self, event):
+        fs = self.fs_controls
+        if fs is not None:
+            fs["dragging"] = True
+            self.seeking = True
+
+    def fs_slider_moved(self, value):
+        fs = self.fs_controls
+        if fs is not None and fs["dragging"] and self.track_length > 0:
+            fs["start"].configure(text=self.format_time(float(value) / 100 * self.track_length))
+
+    def fs_slider_released(self, event):
+        fs = self.fs_controls
+        if fs is None or not fs["dragging"]:
+            return
+        fs["dragging"] = False
+        try:
+            if self.is_playing and self.track_length > 0:
+                self.seek_to(float(fs["slider"].get()) / 100 * self.track_length)
+        finally:
+            self.seeking = False
+            fs["last_move"] = time.monotonic()
+
+    def fs_volume_moved(self, value):
+        self.volume_slider.set(float(value))
+        self.change_volume(value)
+
+    def nudge_volume(self, step):
+        """Louder (positive step) or quieter (negative) by `step` (0.05 = 5%)"""
+        value = min(max(self.volume + step, 0.0), 1.0)
+        self.volume_slider.set(value)
+        self.change_volume(value)
 
     def change_viz_mode(self, mode):
         LOG.info(f"Visualization mode -> {mode}")

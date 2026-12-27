@@ -46,7 +46,7 @@ Video files can be added to the playlist like songs (<b>Add Files</b>, <b>Add Fo
 <ul>
 <li>The picture is shown in the visualization area, which grows to the shape of the video (up to a limit). The sound plays through the normal player, and the picture follows the sound.</li>
 <li>All the controls work as for a song: play, pause, stop, volume, the progress bar (click or drag to jump), previous / next, shuffle and repeat.</li>
-<li><b>Full Screen</b> shows the video on the whole screen, keeping its shape. Press <b>Esc</b> or double-click to return.</li>
+<li><b>Full Screen</b> shows the video on the whole screen, keeping its shape, with a control bar (see <a href="#visualization">Visualization and Full Screen</a>). Press <b>Esc</b> or double-click to return. <b>Enlarge</b> makes the picture taller inside the window.</li>
 <li>The <b>Track information</b> tab shows the size, codec and frame rate of the video and its sound. A video without sound (a screen recording, for example) plays in silence.</li>
 <li>Before a video starts, Sonara prepares its sound (it is decoded to a temporary WAV, like M4A files). For a long film this can take a few seconds.</li>
 <li>Not supported yet: subtitles, several audio tracks, and very high resolutions or heavy codecs may play with skipped pictures.</li>
@@ -135,7 +135,10 @@ The same list is shown in <a href="settings.html#keyboard_shortcuts">Settings</a
 <tr><td>Esc</td><td>Deselect the selected songs</td><td>Player tab, except while typing in a text box</td></tr>
 <tr><td>Delete</td><td>Remove the selected songs from the playlist</td><td>Player tab, except while typing in a text box</td></tr>
 <tr><td>Alt+R (or Alt+r) / Menu key</td><td>Open the playlist right-click menu</td><td>Playlist</td></tr>
-<tr><td>Esc / Double-click</td><td>Leave full screen</td><td>Full Screen visualization</td></tr>
+<tr><td>Double-click / Right-click</td><td>Open Full Screen / show a menu: Full Screen, Enlarge, Restore original size</td><td>Visualization or video area</td></tr>
+<tr><td>Esc / Double-click</td><td>Leave Full Screen</td><td>Full Screen visualization or video</td></tr>
+<tr><td>Space / Left / Right / Up / Down</td><td>Play / Pause, jump back or forward 5 seconds, volume up or down</td><td>Full Screen visualization or video</td></tr>
+<tr><td>Move the mouse</td><td>Show the playback controls again (they hide after 3 seconds without movement)</td><td>Full Screen visualization or video</td></tr>
 <tr><td>Alt+I (or Alt+i)</td><td>Open the documentation page for the tab you are on</td><td>Every tab, from anywhere in the window</td></tr>
 </tbody>
 </table>
@@ -144,7 +147,49 @@ The same list is shown in <a href="settings.html#keyboard_shortcuts">Settings</a
 <h4 id="visualization">Visualization and Full Screen</h4>
 The visualization above the controls moves with the song. Choose another one in the <b>Visualization</b> list, or set the one that is used at start-up in <a href="settings.html">Settings</a>. All ten are described on the <a href="visualizations.html">Visualizations</a> page.
 <br><br>
-<b>Full Screen</b> expands the visualization to the whole screen. Press <b>Esc</b> or double-click to return.
+<b>Full Screen</b> expands the visualization (or the video) to the whole screen. Double-click the picture, click <b>Full Screen</b> or right-click it and choose <b>Full Screen</b>.
+<ul>
+<li><b>Controls in Full Screen:</b> a bar along the bottom has the time and a progress slider (click or drag to jump), previous, play / pause, stop, next, the volume and <b>Exit Full Screen</b>. When you do not move the mouse for 3 seconds the bar and the mouse pointer fade away; move the mouse and they come back. The bar stays while the mouse is over it.</li>
+<li><b>Keys in Full Screen:</b> <b>Space</b> play / pause, <b>Left</b> / <b>Right</b> jump 5 seconds back / forward, <b>Up</b> / <b>Down</b> volume, <b>Esc</b> or a double-click to return to the normal window. Right-click the picture for a menu with <b>Exit Full Screen</b> and <b>Play / Pause</b>.</li>
+</ul>
+<b>Enlarge</b> (the button next to Full Screen, or right-click the picture and choose <b>Enlarge</b>) makes the visualization or video area taller inside the player window. Click <b>Restore size</b>, or right-click and choose <b>Restore original size</b>, to return it to the initial size.
+<br><br>
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/fullscreen_controls.png' width="700" alt="Full Screen with the control bar" class="responsive">
+</label>
+</div>
+<i>Full Screen: the control bar at the bottom (it hides after 3 seconds without mouse movement)</i>
+</center>
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_menu.png' width="460" alt="Right-click menu of the visualization" class="responsive">
+</label>
+</div>
+<i>Right-click menu of the visualization in the player</i>
+</center>
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/fullscreen_menu.png' width="460" alt="Right-click menu in Full Screen" class="responsive">
+</label>
+</div>
+<i>Right-click menu in Full Screen</i>
+</center>
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/viz_enlarged.png' width="560" alt="Enlarged visualization" class="responsive">
+</label>
+</div>
+<i>The visualization after Enlarge (the button now reads Restore size)</i>
+</center>
 
 <h4 id="lyrics">Lyrics</h4>
 Click <b>Show Lyrics</b> to open the lyrics panel next to the player, and <b>Hide Lyrics</b> to close it.

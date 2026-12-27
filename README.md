@@ -32,7 +32,7 @@ To play a song straight from Windows, right-click an audio file, choose **Open w
 - Dark, Light or System appearance
 
 ### Visualizations
-Waveform, Amplitude, Spectrum, Bars, **Solar system**, Equalizer, Matrix, Bubbles, Space and Rain, with a Full Screen mode. The first five follow the real audio of the song.
+Waveform, Amplitude, Spectrum, Bars, **Solar system**, Equalizer, Matrix, Bubbles, Space and Rain, with a Full Screen mode (a control bar that hides when the mouse stands still: seek, play / pause, volume) and an Enlarge / Restore size option, also in the right-click menu of the picture. The first five follow the real audio of the song.
 
 The Solar system has a turning, fiery Sun with rays and solar flares, planets that start where they really are today, the Moon orbiting the Earth, and music beams and rising notes on the Earth.
 
@@ -57,7 +57,10 @@ The same list is shown at the bottom of the **Settings** tab.
 | Esc | Deselect the selected songs | Player tab, except while typing in a text box |
 | Delete | Remove the selected songs from the playlist | Player tab, except while typing in a text box |
 | Alt+R (or Alt+r) / Menu key | Open the playlist right-click menu | Playlist |
-| Esc / Double-click | Leave full screen | Full Screen visualization |
+| Double-click / Right-click | Open Full Screen / show a menu: Full Screen, Enlarge, Restore original size | Visualization or video area |
+| Esc / Double-click | Leave Full Screen | Full Screen visualization or video |
+| Space / Left / Right / Up / Down | Play / Pause, jump back or forward 5 seconds, volume up or down | Full Screen visualization or video |
+| Move the mouse | Show the playback controls again (they hide after 3 seconds without movement) | Full Screen visualization or video |
 | Alt+I (or Alt+i) | Open the documentation page for the tab you are on | Every tab, from anywhere in the window |
 
 ---
@@ -74,6 +77,21 @@ The same list is shown at the bottom of the **Settings** tab.
 <tr>
 <td width="50%"><b>Track information</b><br><img src="documentation/images/track_information.png" alt="Track information tab" width="100%"></td>
 <td width="50%"><b>Playlist right-click menu</b><br><img src="documentation/images/playlist_menu.png" alt="Playlist right-click menu with Rename" width="100%"></td>
+</tr>
+</table>
+
+### Full Screen, Enlarge and the visualization menu
+
+<table>
+<tr>
+<td colspan="2"><b>Full Screen with the control bar</b> (hides after 3 seconds without mouse movement, returns when the mouse moves)<br><img src="documentation/images/fullscreen_controls.png" alt="Full Screen with the control bar" width="100%"></td>
+</tr>
+<tr>
+<td width="50%"><b>Right-click on the visualization or video</b><br><img src="documentation/images/viz_menu.png" alt="Visualization right-click menu" width="100%"></td>
+<td width="50%"><b>Right-click in Full Screen</b><br><img src="documentation/images/fullscreen_menu.png" alt="Full Screen right-click menu" width="100%"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><b>Enlarge</b> (click <b>Restore size</b> to go back)<br><img src="documentation/images/viz_enlarged.png" alt="Enlarged visualization" width="50%"></td>
 </tr>
 </table>
 
