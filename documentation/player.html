@@ -47,6 +47,7 @@ Video files can be added to the playlist like songs (<b>Add Files</b>, <b>Add Fo
 <li>The picture is shown in the visualization area, which grows to the shape of the video (up to a limit). The sound plays through the normal player, and the picture follows the sound.</li>
 <li>All the controls work as for a song: play, pause, stop, volume, the progress bar (click or drag to jump), previous / next, shuffle and repeat.</li>
 <li><b>Full Screen</b> shows the video on the whole screen, keeping its shape, with a control bar (see <a href="#visualization">Visualization and Full Screen</a>). Press <b>Esc</b> or double-click to return. <b>Enlarge</b> makes the picture taller inside the window.</li>
+<li>Pause the video and right-click the picture to <b>Copy image to clipboard</b> or <b>Save Image As...</b>: see <a href="#copy_save_image">Copy or save the picture</a>.</li>
 <li>The <b>Track information</b> tab shows the size, codec and frame rate of the video and its sound. A video without sound (a screen recording, for example) plays in silence.</li>
 <li>Before a video starts, Sonara prepares its sound (it is decoded to a temporary WAV, like M4A files). For a long film this can take a few seconds.</li>
 <li>Not supported yet: subtitles, several audio tracks, and very high resolutions or heavy codecs may play with skipped pictures.</li>
@@ -135,7 +136,7 @@ The same list is shown in <a href="settings.html#keyboard_shortcuts">Settings</a
 <tr><td>Esc</td><td>Deselect the selected songs</td><td>Player tab, except while typing in a text box</td></tr>
 <tr><td>Delete</td><td>Remove the selected songs from the playlist</td><td>Player tab, except while typing in a text box</td></tr>
 <tr><td>Alt+R (or Alt+r) / Menu key</td><td>Open the playlist right-click menu</td><td>Playlist</td></tr>
-<tr><td>Double-click / Right-click</td><td>Open Full Screen / show a menu: Full Screen, Enlarge, Restore original size</td><td>Visualization or video area</td></tr>
+<tr><td>Double-click / Right-click</td><td>Open Full Screen / show a menu: Full Screen, Enlarge, Restore original size, Copy image to clipboard, Save Image As...</td><td>Visualization or video area</td></tr>
 <tr><td>Esc / Double-click</td><td>Leave Full Screen</td><td>Full Screen visualization or video</td></tr>
 <tr><td>Space / Left / Right / Up / Down</td><td>Play / Pause, jump back or forward 5 seconds, volume up or down</td><td>Full Screen visualization or video</td></tr>
 <tr><td>Move the mouse</td><td>Show the playback controls again (they hide after 3 seconds without movement)</td><td>Full Screen visualization or video</td></tr>
@@ -150,9 +151,9 @@ The visualization above the controls moves with the song. Choose another one in 
 <b>Full Screen</b> expands the visualization (or the video) to the whole screen. Double-click the picture, click <b>Full Screen</b> or right-click it and choose <b>Full Screen</b>.
 <ul>
 <li><b>Controls in Full Screen:</b> a bar along the bottom has the time and a progress slider (click or drag to jump), previous, play / pause, stop, next, the volume and <b>Exit Full Screen</b>. When you do not move the mouse for 3 seconds the bar and the mouse pointer fade away; move the mouse and they come back. The bar stays while the mouse is over it.</li>
-<li><b>Keys in Full Screen:</b> <b>Space</b> play / pause, <b>Left</b> / <b>Right</b> jump 5 seconds back / forward, <b>Up</b> / <b>Down</b> volume, <b>Esc</b> or a double-click to return to the normal window. Right-click the picture for a menu with <b>Exit Full Screen</b> and <b>Play / Pause</b>.</li>
+<li><b>Keys in Full Screen:</b> <b>Space</b> play / pause, <b>Left</b> / <b>Right</b> jump 5 seconds back / forward, <b>Up</b> / <b>Down</b> volume, <b>Esc</b> or a double-click to return to the normal window. Right-click the picture for a menu with <b>Exit Full Screen</b>, <b>Play / Pause</b>, <b>Copy image to clipboard</b> and <b>Save Image As...</b>.</li>
 </ul>
-<b>Enlarge</b> (the button next to Full Screen, or right-click the picture and choose <b>Enlarge</b>) makes the visualization or video area taller inside the player window. Click <b>Restore size</b>, or right-click and choose <b>Restore original size</b>, to return it to the initial size.
+<b>Enlarge</b> (the button next to Full Screen, or right-click the picture and choose <b>Enlarge</b>) makes the visualization or video area taller inside the player window. Click <b>Restore size</b>, or right-click and choose <b>Restore original size</b>, to return it to the initial size.<br><br>To take a still of the picture, see <a href="#copy_save_image">Copy or save the picture</a>.
 <br><br>
 <center>
 <div class='click-zoom'>
@@ -167,7 +168,7 @@ The visualization above the controls moves with the song. Choose another one in 
 <div class='click-zoom'>
 <label>
 <input type='checkbox' />
-<img src='images/viz_menu.png' width="460" alt="Right-click menu of the visualization" class="responsive">
+<img src='images/viz_menu.png' width="620" alt="Right-click menu of the visualization" class="responsive">
 </label>
 </div>
 <i>Right-click menu of the visualization in the player</i>
@@ -176,7 +177,7 @@ The visualization above the controls moves with the song. Choose another one in 
 <div class='click-zoom'>
 <label>
 <input type='checkbox' />
-<img src='images/fullscreen_menu.png' width="460" alt="Right-click menu in Full Screen" class="responsive">
+<img src='images/fullscreen_menu.png' width="620" alt="Right-click menu in Full Screen" class="responsive">
 </label>
 </div>
 <i>Right-click menu in Full Screen</i>
@@ -190,6 +191,24 @@ The visualization above the controls moves with the song. Choose another one in 
 </div>
 <i>The visualization after Enlarge (the button now reads Restore size)</i>
 </center>
+
+<h4 id="copy_save_image">Copy or save the picture (screenshot of the video or visualization)</h4>
+Right-click the visualization or the video, in the player window or in Full Screen, to copy the picture you are looking at or to save it as an image file. It is useful mostly after you pause a video: stop on the moment you need, then take the picture and use it in another program for further work.
+<table>
+<thead><tr><th>Menu entry</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Copy image to clipboard</td><td>Puts the picture on the Windows clipboard. Paste it with <b>Ctrl+V</b> into Paint, Word, PowerPoint, an e-mail, a chat or an image editor.</td></tr>
+<tr><td>Save Image As...</td><td>Opens a Save window. Type a name and choose the type: <b>PNG</b> (the default, no quality loss), <b>JPEG</b> or <b>BMP</b>. The name already contains the song and the time of the picture (for example <b>Holiday - 1m23s</b>), or the name of the visualization. Sonara remembers the folder you used last.</td></tr>
+</tbody>
+</table>
+<ul>
+<li><b>A video</b> gives the exact picture of the video at the moment shown, in the video's own size (for example 1920 x 1080), not a smaller copy of the screen. Pause the video first if you want a particular moment.</li>
+<li><b>A visualization</b> gives the picture as it is on screen, in the size of the visualization area. Use <b>Enlarge</b> or <b>Full Screen</b> first for a bigger picture. Pause the song to keep one moment of the animation: a paused visualization stands still instead of showing "Press Play to start music".</li>
+<li>The Full Screen control bar, the mouse pointer and menus are never part of the picture.</li>
+<li>A message in the status bar (and on the picture in Full Screen) confirms that the image was copied or saved. If it could not be copied or saved, a message box explains why.</li>
+<li>The visualization is captured from the screen, so keep the Sonara window uncovered by other windows while you take the picture.</li>
+</ul>
+
 
 <h4 id="lyrics">Lyrics</h4>
 Click <b>Show Lyrics</b> to open the lyrics panel next to the player, and <b>Hide Lyrics</b> to close it.

@@ -22,6 +22,7 @@ To play a song straight from Windows, right-click an audio file, choose **Open w
 - Play, pause, stop, previous, next, shuffle, repeat, volume and a seekable progress bar
 - MP3, WAV, OGG, FLAC, AIFF, M4A and AAC (M4A / AAC are decoded with PyAV)
 - **Video files** (MP4, MKV, AVI, MOV, WebM, WMV and more): add them to the playlist and watch them in the player, with Full Screen, seeking and all the usual controls (decoded with PyAV)
+- **Copy image to clipboard** and **Save Image As...** in the right-click menu of the video / visualization (also in Full Screen): pause a video and take a still of the exact frame, as PNG, JPEG or BMP, or paste it into another program
 - Playlist with search, multi-select (Ctrl+Click, Shift+Click, Ctrl+A), a right-click menu and [keyboard shortcuts](#keyboard-shortcuts)
 - **Open with Sonara.exe**: choose Sonara in Windows' Open with menu and the song is added to the playlist and played right away. One window is kept: songs opened later go to the running Sonara
 - **Rename a song** from the right-click menu: the file on disk and the playlist entry are renamed together, with a message box for any warning or error
@@ -32,7 +33,7 @@ To play a song straight from Windows, right-click an audio file, choose **Open w
 - Dark, Light or System appearance
 
 ### Visualizations
-Waveform, Amplitude, Spectrum, Bars, **Solar system**, Equalizer, Matrix, Bubbles, Space and Rain, with a Full Screen mode (a control bar that hides when the mouse stands still: seek, play / pause, volume) and an Enlarge / Restore size option, also in the right-click menu of the picture. The first five follow the real audio of the song.
+Waveform, Amplitude, Spectrum, Bars, **Solar system**, Equalizer, Matrix, Bubbles, Space and Rain, with a Full Screen mode (a control bar that hides when the mouse stands still: seek, play / pause, volume) and an Enlarge / Restore size option, also in the right-click menu of the picture, together with **Copy image to clipboard** and **Save Image As...** (a still of the video or visualization, handy after pausing). The first five follow the real audio of the song.
 
 The Solar system has a turning, fiery Sun with rays and solar flares, planets that start where they really are today, the Moon orbiting the Earth, and music beams and rising notes on the Earth.
 
@@ -57,7 +58,7 @@ The same list is shown at the bottom of the **Settings** tab.
 | Esc | Deselect the selected songs | Player tab, except while typing in a text box |
 | Delete | Remove the selected songs from the playlist | Player tab, except while typing in a text box |
 | Alt+R (or Alt+r) / Menu key | Open the playlist right-click menu | Playlist |
-| Double-click / Right-click | Open Full Screen / show a menu: Full Screen, Enlarge, Restore original size | Visualization or video area |
+| Double-click / Right-click | Open Full Screen / show a menu: Full Screen, Enlarge, Restore original size, Copy image to clipboard, Save Image As... | Visualization or video area |
 | Esc / Double-click | Leave Full Screen | Full Screen visualization or video |
 | Space / Left / Right / Up / Down | Play / Pause, jump back or forward 5 seconds, volume up or down | Full Screen visualization or video |
 | Move the mouse | Show the playback controls again (they hide after 3 seconds without movement) | Full Screen visualization or video |

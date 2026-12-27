@@ -14,6 +14,8 @@
             <li><a href="player.html#right_click_menu">Right-click menu</a></li>
             <li><a href="player.html#rename">Renaming a song</a></li>
             <li><a href="player.html#shortcuts">Keyboard shortcuts</a></li>
+            <li><a href="player.html#visualization">Visualization and Full Screen</a></li>
+            <li><a href="player.html#copy_save_image">Copy or save the picture</a></li>
             <li><a href="player.html#lyrics">Lyrics</a></li>
             <li><a href="player.html#track_information">Track information</a></li>
           </ul>

@@ -2193,8 +2193,10 @@ class MusicPlayer(ctk.CTk):
         try:
             canvas = self.viz_canvas
             width, height = canvas.winfo_width(), canvas.winfo_height()
-            if width > 2 and height > 2:
+            if width > 2 and height > 2 and player.target != (width, height):
                 player.target = (width, height)
+                if self.is_paused and player.width:
+                    player.seek(self.media_position())   # paused: no new pictures flow, so make the current one again at the new size
             # Give the player area the video's shape (the full-screen window already has its own size)
             if not self._video_sized and player.width and canvas is self.main_viz_canvas():
                 self._video_sized = True
@@ -2217,6 +2219,7 @@ class MusicPlayer(ctk.CTk):
                     break
             if due is not None:
                 picture = due[1]
+                self._video_last_picture = picture                   # kept for Copy image / Save Image As
                 self._video_photo = ImageTk.PhotoImage(picture)       # keep a reference, or Tk drops it
                 if getattr(self, "_video_item", None) is None or getattr(self, "_video_on", None) is not canvas:
                     canvas.delete("all")
@@ -2225,6 +2228,8 @@ class MusicPlayer(ctk.CTk):
                 else:
                     canvas.itemconfigure(self._video_item, image=self._video_photo)
                     canvas.coords(self._video_item, width // 2, height // 2)
+            elif getattr(self, "_video_item", None) is not None and getattr(self, "_video_on", None) is canvas:
+                canvas.coords(self._video_item, width // 2, height // 2)     # keep the picture centred while the area is resized
             if player.error:
                 LOG.error(f"Video error: {player.error}")
                 self.show_status(f"✗ Could not show the video: {player.error}", 6000, "error")
@@ -3099,8 +3104,8 @@ class MusicPlayer(ctk.CTk):
         ("Esc", "Deselect the selected songs", "Player tab, except while typing in a text box"),
         ("Delete", "Remove the selected songs from the playlist", "Player tab, except while typing in a text box"),
         ("Alt+R (or Alt+r) / Menu key", "Open the playlist right-click menu", "Playlist"),
-        ("Double-click / Right-click", "Open Full Screen / show a menu: Full Screen, Enlarge, Restore original size",
-         "Visualization or video area"),
+        ("Double-click / Right-click", "Open Full Screen / show a menu: Full Screen, Enlarge, Restore original size, "
+         "Copy image to clipboard, Save Image As...", "Visualization or video area"),
         ("Esc / Double-click", "Leave Full Screen", "Full Screen visualization or video"),
         ("Space / Left / Right / Up / Down", "Play / Pause, jump back or forward 5 seconds, volume up or down",
          "Full Screen visualization or video"),
@@ -5327,6 +5332,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             elif not self.pause_image:
                 self.play_button.configure(text="▶")
             self.viz_running = False
+            self._paused_viz_size = (self.viz_canvas.winfo_width(), self.viz_canvas.winfo_height())
             self.show_status("⏸ Paused", status_type="info")
 
     def stop(self):
@@ -5592,12 +5598,172 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                 add("Restore original size", "restore", self.toggle_viz_expanded)
             else:
                 add("Enlarge", "expand", self.toggle_viz_expanded)
+        menu.add_separator()
+        add("Copy image to clipboard", "copy_image", lambda: self.viz_image_action("copy"))
+        add("Save Image As...", "save_image", lambda: self.viz_image_action("save"))
         self._viz_menu = menu
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
             menu.grab_release()
         return "break"
+
+    # ---- Copy / save the picture of the visualization or video ----
+
+    @staticmethod
+    def video_frame_at(path, position):
+        """The video picture that is on screen at `position` seconds, at the video's own size (a PIL image)"""
+        with av.open(path) as container:
+            stream = container.streams.video[0]
+            time_base = float(stream.time_base)
+            if position > 0.5:
+                container.seek(int(position / time_base), stream=stream, backward=True)
+            chosen = None
+            for frame in container.decode(stream):
+                t = frame.pts * time_base if frame.pts is not None else None
+                if chosen is not None and t is not None and t > position + 0.005:
+                    break
+                chosen = frame
+            return chosen.to_image() if chosen is not None else None
+
+    def capture_viz_image(self):
+        """(PIL image, suggested file name) for what the visualization area shows now: the exact video picture at
+        its full size, or a screen grab of the visualization. (None, '') when it cannot be captured."""
+        track = ""
+        if 0 <= self.current_track_index < len(self.playlist):
+            track = os.path.splitext(os.path.basename(self.playlist[self.current_track_index]))[0]
+        track = track or "Sonara"
+        player = self.video_player
+        if player is not None:
+            position = self.media_position()
+            image = None
+            if AV_AVAILABLE:
+                try:
+                    image = self.video_frame_at(player.path, position)
+                except Exception:
+                    LOG.warning("Could not decode the video picture at full size, using the one on screen", exc_info=True)
+            if image is None and getattr(self, "_video_last_picture", None) is not None:
+                image = self._video_last_picture.copy()
+            if image is not None:
+                minutes, seconds = divmod(int(position), 60)
+                return image, f"{track} - {minutes}m{seconds:02d}s"
+        from PIL import ImageGrab
+        canvas = self.viz_canvas
+        canvas.update()
+        x, y = canvas.winfo_rootx(), canvas.winfo_rooty()
+        image = ImageGrab.grab(bbox=(x, y, x + canvas.winfo_width(), y + canvas.winfo_height()), all_screens=True)
+        return image, f"{track} - {viz_label(self.visualization_mode)}"
+
+    def copy_image_to_clipboard(self, image):
+        """Put a PIL image on the Windows clipboard (as a bitmap, plus a PNG for programs that prefer it)"""
+        import io
+        rgb = image.convert("RGB")
+        buffer = io.BytesIO()
+        rgb.save(buffer, "BMP")
+        dib = buffer.getvalue()[14:]                      # a clipboard bitmap is a BMP file without its 14-byte header
+        buffer = io.BytesIO()
+        rgb.save(buffer, "PNG")
+        png = buffer.getvalue()
+
+        user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+        kernel32.GlobalAlloc.restype = ctypes.c_void_p
+        kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+        user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+        user32.SetClipboardData.restype = ctypes.c_void_p
+        user32.RegisterClipboardFormatW.argtypes = [ctypes.c_wchar_p]
+
+        def place(fmt, data):
+            handle = kernel32.GlobalAlloc(0x0002, len(data))          # GMEM_MOVEABLE
+            if not handle:
+                raise MemoryError("Not enough memory for the clipboard")
+            pointer = kernel32.GlobalLock(handle)
+            ctypes.memmove(pointer, data, len(data))
+            kernel32.GlobalUnlock(handle)
+            if not user32.SetClipboardData(fmt, handle):
+                raise OSError("The clipboard did not accept the image")
+
+        for _ in range(10):                               # another program may hold the clipboard for a moment
+            if user32.OpenClipboard(self.winfo_id()):
+                break
+            time.sleep(0.05)
+        else:
+            raise OSError("The clipboard is in use by another program")
+        try:
+            user32.EmptyClipboard()
+            place(8, dib)                                 # CF_DIB
+            place(user32.RegisterClipboardFormatW("PNG"), png)
+        finally:
+            user32.CloseClipboard()
+
+    def viz_image_action(self, action):
+        """Copy the picture of the visualization / video to the clipboard ('copy') or save it as a file ('save').
+        Waits a moment so the right-click menu is gone from the screen first."""
+        fs = self.fs_controls
+        if fs is not None:
+            self.fs_hide()                                 # the control bar must not be in the picture
+        else:
+            try:
+                self.player_content_frame._parent_canvas.yview_moveto(0)   # the visualization is at the top
+            except tk.TclError:
+                pass
+        self._capturing_image = True
+        self.update_idletasks()
+        self.after(250, lambda: self.finish_viz_image_action(action))
+
+    def finish_viz_image_action(self, action):
+        win = getattr(self, "viz_fullscreen_window", None)
+        parent = win or self
+        try:
+            try:
+                image, name = self.capture_viz_image()
+            finally:
+                self._capturing_image = False
+                self.fs_show()
+            if image is None:
+                raise RuntimeError("There is no picture to capture")
+            if action == "copy":
+                self.copy_image_to_clipboard(image)
+                LOG.info(f"Image copied to the clipboard ({image.width}x{image.height})")
+                self.viz_notice("✓ Image copied to the clipboard")
+            else:
+                name = "".join(c for c in name if c not in INVALID_FILENAME_CHARS).strip() or "Sonara image"
+                folder = getattr(self, "last_image_folder", None)
+                if not folder or not os.path.isdir(folder):
+                    folder = os.path.join(os.path.expanduser("~"), "Pictures")
+                    if not os.path.isdir(folder):
+                        folder = os.path.expanduser("~")
+                path = filedialog.asksaveasfilename(
+                    parent=parent, title="Save Image As", initialdir=folder, initialfile=name,
+                    defaultextension=".png", filetypes=[("PNG image", "*.png"), ("JPEG image", "*.jpg *.jpeg"),
+                                                        ("Bitmap image", "*.bmp"), ("All files", "*.*")])
+                if not path:
+                    return
+                self.last_image_folder = os.path.dirname(path)
+                if path.lower().endswith((".jpg", ".jpeg")):
+                    image.convert("RGB").save(path, quality=95)
+                elif path.lower().endswith(".bmp"):
+                    image.convert("RGB").save(path)
+                else:
+                    image.save(path, "PNG")
+                LOG.info(f"Image saved: {path} ({image.width}x{image.height})")
+                self.viz_notice(f"✓ Image saved: {os.path.basename(path)}")
+        except Exception as e:
+            LOG.error(f"Image {action} failed: {e}", exc_info=True)
+            messagebox.showerror("Sonara", f"The image could not be {'copied' if action == 'copy' else 'saved'}:\n{e}",
+                                 parent=parent)
+
+    def viz_notice(self, text):
+        """Tell the user what happened: in the status bar, and on the picture too when in Full Screen"""
+        self.show_status(text)
+        win = getattr(self, "viz_fullscreen_window", None)
+        if win is not None and win.winfo_exists():
+            label = tk.Label(win, text=text, bg="#0a0a0a", fg="#dddddd", font=("Arial", 14), padx=12, pady=6)
+            label.place(relx=0.5, y=15, anchor="n")
+            win.after(2500, lambda: label.winfo_exists() and label.destroy())
 
     def enter_viz_fullscreen(self):
         """Show the visualization (or the video) on a borderless full-screen window, with a control bar that hides
@@ -5723,7 +5889,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
     def fs_show(self):
         """Show the full-screen controls (and the mouse pointer) and restart the 'hide when idle' wait"""
         fs = self.fs_controls
-        if fs is None:
+        if fs is None or getattr(self, "_capturing_image", False):
             return
         fs["last_move"] = time.monotonic()
         if not fs["visible"]:
@@ -5835,6 +6001,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
     def change_viz_mode(self, mode):
         LOG.info(f"Visualization mode -> {mode}")
         self.visualization_mode = mode
+        self._paused_viz_size = None      # while paused, draw the new visualization once
         # Reinitialize viz_data with appropriate size
         if mode == "waveform":
             self.viz_data = np.zeros(200)
@@ -5894,32 +6061,42 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         secs = int(seconds % 60)
         return f"{mins}:{secs:02d}"
 
+    def draw_viz_frame(self):
+        """Draw one frame of the selected visualization"""
+        if self.visualization_mode == "waveform":
+            self.draw_waveform()
+        elif self.visualization_mode == "amplitude":
+            self.draw_amplitude()
+        elif self.visualization_mode == "spectrum":
+            self.draw_spectrum()
+        elif self.visualization_mode == "bars":
+            self.draw_bars()
+        elif self.visualization_mode == "earth":
+            self.draw_earth()
+        elif self.visualization_mode == "equalizer":
+            self.draw_equalizer()
+        elif self.visualization_mode == "matrix":
+            self.draw_matrix()
+        elif self.visualization_mode == "bubbles":
+            self.draw_bubbles()
+        elif self.visualization_mode == "space":
+            self.draw_space()
+        elif self.visualization_mode == "rain":
+            self.draw_rain()
+
     def update_visualization(self):
         if self.video_player is not None:       # a video owns the canvas: video_tick draws it
             self.after(50, self.update_visualization)
             return
         if self.viz_running:
-            # Generate dynamic visualization data
-            if self.visualization_mode == "waveform":
-                self.draw_waveform()
-            elif self.visualization_mode == "amplitude":
-                self.draw_amplitude()
-            elif self.visualization_mode == "spectrum":
-                self.draw_spectrum()
-            elif self.visualization_mode == "bars":
-                self.draw_bars()
-            elif self.visualization_mode == "earth":
-                self.draw_earth()
-            elif self.visualization_mode == "equalizer":
-                self.draw_equalizer()
-            elif self.visualization_mode == "matrix":
-                self.draw_matrix()
-            elif self.visualization_mode == "bubbles":
-                self.draw_bubbles()
-            elif self.visualization_mode == "space":
-                self.draw_space()
-            elif self.visualization_mode == "rain":
-                self.draw_rain()
+            self.draw_viz_frame()
+        elif self.is_playing and self.is_paused:
+            # Paused: the picture stands still; it is only drawn again (once) when the area changes size
+            canvas = self.viz_canvas
+            size = (canvas.winfo_width(), canvas.winfo_height())
+            if size != getattr(self, "_paused_viz_size", None):
+                self._paused_viz_size = size
+                self.draw_viz_frame()
         else:
             self.draw_idle()
 
