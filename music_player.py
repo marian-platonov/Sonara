@@ -159,6 +159,40 @@ def setup_logging():
 setup_logging()
 
 
+# ---- Loading a track without freezing the window ----
+class LoadCancelled(BaseException):
+    """A background track load that is no longer wanted. (A BaseException, so that the "something went wrong
+    with this file" handlers on the way don't swallow it.)"""
+
+
+class TrackLoad:
+    """The slow part of loading one track, done on a background thread: decoding it (M4A / AAC / video sound)
+    and analysing it for the visualizations. A large file takes many seconds, and the window has to stay usable.
+
+    The thread only fills in this object; the window reads it from its own thread (Tk allows no other)."""
+
+    def __init__(self, track, play_path=None):
+        self.track = track
+        self.play_path = play_path             # the file to play; None until a track that needs decoding is decoded
+        self.starting = play_path is None      # True while the sound is still waiting for the decoding
+        self.automatic = False                 # started because the previous track ended
+        self.progress = 0.0                    # how much is decoded, 0..1
+        self.waveform = None                   # results of the analysis
+        self.waveform_rate = 44100
+        self.analysis = {}
+        self.error = None
+        self.thread = None
+        self._cancelled = threading.Event()
+
+    def cancel(self):
+        self._cancelled.set()
+
+    def check(self):
+        """Called by the background thread between steps: stop here if the track is not wanted any more"""
+        if self._cancelled.is_set():
+            raise LoadCancelled()
+
+
 # ---- Opening songs from Windows ("Open with Sonara.exe", double-click, command line) ----
 class VideoPlayer:
     """Decodes the pictures of a video file on a background thread, ready to be drawn by the window.
@@ -1533,6 +1567,14 @@ class MusicPlayer(ctk.CTk):
         self.viz_audio_rate = 11025.0
         self.viz_audio_peak = 1.0
 
+        # Background loading of a track (see TrackLoad)
+        self._load = None                    # the load in progress, if any
+        self._load_threads = []              # every loading thread that may still have a file open
+        self._load_lock = threading.Lock()   # one heavy decode / analysis at a time
+        self._analysis_key = None            # which file the data above belongs to
+        self._auto_advancing = False
+        self.current_play_path = None        # the file the mixer has loaded (a decoded WAV for M4A / AAC / video)
+
         # Setup UI
         self.setup_ui()
 
@@ -1599,6 +1641,8 @@ class MusicPlayer(ctk.CTk):
                  f"playlist={len(self.playlist)} tracks)")
         LOG.info("=" * 80)
         try:
+            self.cancel_track_load()
+            self.wait_for_track_loads(timeout=5.0)  # a decode in progress is writing into the cache
             self.stop_video()
             pygame.mixer.music.stop()
             pygame.mixer.music.unload()  # release the decoded WAV so it can be deleted
@@ -4699,6 +4743,20 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         # A song that is loaded in the player is open, and Windows won't rename an open file: let go of it first
         # and carry on from the same place afterwards. (M4A / AAC play from a decoded copy, so they stay free.)
         # (The player keeps the last loaded song open even when it has stopped or finished.)
+        # So is one that is still being decoded or analysed in the background: stop that, and redo it afterwards
+        load = self._load
+        interrupted = load is not None and load.track == old_path
+        was_preparing = interrupted and load.starting
+        if interrupted:
+            self.cancel_track_load()
+        self.wait_for_track_loads()
+
+        def restart_load(path):
+            if was_preparing:
+                self.load_and_play()
+            elif interrupted and self.is_playing:
+                self.start_track_load(path, self.current_play_path)
+
         video_position = None
         if self.video_player is not None and index == self.current_track_index:
             video_position = self.media_position()      # the video decoder has the file open too
@@ -4717,8 +4775,10 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             """Load `path` again at the saved position; returns the error, if any"""
             position, was_paused = resume
             try:
-                pygame.mixer.music.load(self.playable_path(path))
+                play_path = self.playable_path(path)
+                pygame.mixer.music.load(play_path)
                 pygame.mixer.music.play(start=position)
+                self.current_play_path = play_path
                 self.track_start_time = time.time() - position
                 self.play_offset = position
                 if was_paused:
@@ -4735,6 +4795,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                 self.start_video(old_path, video_position)
             if resume and reload_at(old_path):
                 self.stop()
+            restart_load(old_path)
             fail(f"The file could not be renamed:\n\n{old_path}\n\n{e.strerror or e}"
                  + ("\n\nThe file may be open in another program." if isinstance(e, PermissionError) else ""))
             return
@@ -4754,6 +4815,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                     self.stop()
                     warnings.append(f"The song was renamed, but playback could not be resumed ({error}). "
                                     "Press Play to start it again.")
+            restart_load(new_path)
 
         # A lyrics file named after the song follows it too
         old_lrc = os.path.join(self.lyrics_folder, f"{stem}.lrc")
@@ -4832,56 +4894,179 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             self.show_status(f"✓ Removed {len(removed_paths)} tracks")
 
     def load_and_play(self):
+        """Play the current track. Anything slow (decoding, analysis) is done in the background."""
         LOG.info(f"Loading track index {self.current_track_index}: "
                  f"{self.playlist[self.current_track_index] if 0 <= self.current_track_index < len(self.playlist) else None}")
-        if 0 <= self.current_track_index < len(self.playlist):
-            track = self.playlist[self.current_track_index]
-            self.stop_video()
+        if not 0 <= self.current_track_index < len(self.playlist):
+            return
+        track = self.playlist[self.current_track_index]
+        if self._load is not None and self._load.starting and self._load.track == track:
+            return  # already being prepared (the same song was asked for twice)
+        self.cancel_track_load()
+        self.stop_video()
+        try:
+            play_path = self.ready_path(track)
+            if play_path is None:
+                self.prepare_track(track)  # M4A / AAC / video sound: decoded first, then it starts
+            else:
+                self.start_playback(track, play_path)
+                self.start_track_load(track, play_path)
+        except Exception as e:
+            self.report_load_error(e)
+
+    def report_load_error(self, error):
+        error_msg = f"Error loading track: {str(error)}"
+        LOG.error(error_msg, exc_info=error)
+        self.show_status(f"✗ {error_msg}", duration=5000, status_type="error")
+
+    def start_playback(self, track, play_path):
+        """Start the sound (and picture) of `track` from `play_path`, a file pygame can open. Quick for any size."""
+        pygame.mixer.music.load(play_path)
+        pygame.mixer.music.play()
+        self.current_play_path = play_path
+        self.play_offset = 0.0
+        self.start_video(track, 0.0)           # (does nothing for audio files)
+        self.is_playing = True
+        self.is_paused = False
+        # Update button to show pause
+        if self.pause_image:
+            self.play_button.configure(image=self.pause_image)
+        elif not self.play_image:
+            self.play_button.configure(text="⏸")
+        self.track_start_time = time.time()
+
+        # Update track info
+        filename = os.path.basename(track)
+        self.track_label.configure(text=filename)
+
+        # Get track length using mutagen
+        self.track_length = self.get_track_length(play_path)
+        if play_path != track:
+            self.track_durations[track] = self.track_length  # exact, from the decoded audio
+
+        self.viz_running = True
+        self.update_playlist_display()
+
+        # Load lyrics if lyrics panel is visible
+        if self.lyrics_visible:
+            self.load_lyrics()
+
+        LOG.info(f"Now playing: {filename} | length {self.format_time(self.track_length)} | "
+                 f"{self.describe_sample_rate(track)}")
+        self.show_status(f"▶ Now playing: {filename}")
+
+    def prepare_track(self, track):
+        """Show that `track` is being decoded and start doing it; playback begins when that is done"""
+        os.stat(track)  # a missing file is reported right away
+        pygame.mixer.music.stop()
+        self.is_playing = False
+        self.is_paused = False
+        self.viz_running = False
+        if self.play_image:
+            self.play_button.configure(image=self.play_image)
+        elif not self.pause_image:
+            self.play_button.configure(text="▶")
+        self.progress_slider.set(0)
+        self.time_label_start.configure(text=self.format_time(0))
+        self.time_label_end.configure(text=self.format_time(0))
+        self.track_label.configure(text=os.path.basename(track))
+        self.update_playlist_display()
+        self.show_status(f"⏳ Preparing {os.path.basename(track)}...", 600000)
+        self.start_track_load(track, None)
+
+    @staticmethod
+    def analysis_key(track):
+        stat = os.stat(track)
+        return track, stat.st_mtime_ns, stat.st_size
+
+    def start_track_load(self, track, play_path):
+        """Decode (if `play_path` is None) and analyse `track` on a background thread"""
+        if play_path is not None and self.analysis_key(track) == self._analysis_key:
+            return  # the same file again (repeat): its analysis is still here
+        # Don't show the previous track's picture for this one while its own is being worked out
+        self._analysis_key = None
+        self.current_waveform_data = None
+        self.viz_spec = self.viz_vol = self.viz_audio = None
+
+        load = TrackLoad(track, play_path)
+        load.automatic = self._auto_advancing
+        load.thread = threading.Thread(target=self._run_track_load, args=(load,), name="SonaraLoad", daemon=True)
+        self._load = load
+        self._load_threads = [t for t in self._load_threads if t.is_alive()] + [load.thread]
+        load.thread.start()
+        self.after(50, self.poll_track_load, load)
+
+    def _run_track_load(self, load):
+        """Background thread: no Tk calls in here"""
+        try:
+            with self._load_lock:
+                load.check()
+                if load.play_path is None:
+                    load.play_path = self.playable_path(load.track, load=load)
+                load.check()
+                started = time.perf_counter()
+                load.waveform, load.waveform_rate, load.analysis = self.extract_waveform_data(load.play_path, load)
+                load.check()
+                LOG.info(f"Analysed {os.path.basename(load.track)} in {time.perf_counter() - started:.2f} s "
+                         f"(waveform samples {len(load.waveform)})")
+        except LoadCancelled:
+            LOG.debug(f"Stopped loading {load.track}")
+        except Exception as e:
+            load.error = e
+            LOG.error(f"Could not load {load.track}", exc_info=True)
+
+    def poll_track_load(self, load):
+        """Watch a background load: start the sound once it is decoded, take over the analysis when it is done"""
+        if load is not self._load:
+            return  # another track was chosen meanwhile
+        alive = load.thread.is_alive()
+        if load.starting and load.play_path is not None:
+            load.starting = False
             try:
-                if track.lower().endswith(VIDEO_EXTENSIONS):
-                    self.show_status(f"Preparing the video: {os.path.basename(track)}", 600000)
-                    self.update_idletasks()
-                play_path = self.playable_path(track)  # M4A / AAC / video sound are decoded to a WAV first
-                pygame.mixer.music.load(play_path)
-                pygame.mixer.music.play()
-                self.play_offset = 0.0
-                self.start_video(track, 0.0)           # (does nothing for audio files)
-                self.is_playing = True
-                self.is_paused = False
-                # Update button to show pause
-                if self.pause_image:
-                    self.play_button.configure(image=self.pause_image)
-                elif not self.play_image:
-                    self.play_button.configure(text="⏸")
-                self.track_start_time = time.time()
-
-                # Update track info
-                filename = os.path.basename(track)
-                self.track_label.configure(text=filename)
-
-                # Get track length using mutagen
-                self.track_length = self.get_track_length(play_path)
-                if play_path != track:
-                    self.track_durations[track] = self.track_length  # exact, from the decoded audio
-
-                # Extract waveform data for amplitude visualization
-                self.current_waveform_data, self.waveform_sample_rate = self.extract_waveform_data(play_path)
-
-                self.viz_running = True
-                self.update_playlist_display()
-
-                # Load lyrics if lyrics panel is visible
-                if self.lyrics_visible:
-                    self.load_lyrics()
-
-                LOG.info(f"Now playing: {filename} | length {self.format_time(self.track_length)} | "
-                         f"{self.describe_sample_rate(track)} | waveform samples {len(self.current_waveform_data)}")
-                self.show_status(f"▶ Now playing: {filename}")
-
+                self.start_playback(load.track, load.play_path)
             except Exception as e:
-                error_msg = f"Error loading track: {str(e)}"
-                LOG.error(error_msg, exc_info=True)
-                self.show_status(f"✗ {error_msg}", duration=5000, status_type="error")
+                self.cancel_track_load()
+                self.report_load_error(e)
+                return
+        if alive:
+            if load.starting:
+                message = f"⏳ Preparing {os.path.basename(load.track)}... {int(load.progress * 100)}%"
+                if self.status_bar.cget("text") != message:
+                    self.status_bar.configure(text=message)  # not show_status: that would log every percent
+            self.after(100, self.poll_track_load, load)
+            return
+
+        self._load = None
+        if load.starting:  # decoding failed, there is nothing to play
+            self.report_load_error(load.error or RuntimeError("The file could not be decoded"))
+            if load.automatic and self.auto_advance and not self.repeat_enabled:
+                self._auto_advancing = True     # as at the end of a track: skip the one that can't be played
+                try:
+                    self.next_track()
+                finally:
+                    self._auto_advancing = False
+        elif load.error is None and load.waveform is not None:
+            self.current_waveform_data, self.waveform_sample_rate = load.waveform, load.waveform_rate
+            for name, value in load.analysis.items():
+                setattr(self, name, value)
+            try:
+                self._analysis_key = self.analysis_key(load.track)
+            except OSError:
+                pass
+            self._paused_viz_size = None  # paused: draw the picture again, now with the data
+
+    def cancel_track_load(self):
+        """Forget the load in progress; its thread stops at its next step"""
+        load, self._load = self._load, None
+        if load is not None:
+            load.cancel()
+
+    def wait_for_track_loads(self, timeout=15.0):
+        """Wait until no loading thread has a file open any more (cancel first)"""
+        deadline = time.time() + timeout
+        for thread in self._load_threads:
+            thread.join(timeout=max(0.0, deadline - time.time()))
+        self._load_threads = [t for t in self._load_threads if t.is_alive()]
 
     @staticmethod
     def prune_decoded_cache(keep=12):
@@ -4894,22 +5079,33 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         except OSError:
             pass
 
-    def playable_path(self, filepath, force=False):
+    @staticmethod
+    def decoded_wav_path(filepath):
+        """Where the decoded copy of `filepath` is kept (a changed file gets a new copy)"""
+        stat = os.stat(filepath)
+        key = hashlib.sha1(f"{os.path.abspath(filepath)}|{stat.st_mtime_ns}|{stat.st_size}".encode()).hexdigest()[:16]
+        return os.path.join(DECODED_CACHE_DIRECTORY, f"{key}.wav")
+
+    def ready_path(self, filepath):
+        """The file that can be played right now, or None if `filepath` has to be decoded first"""
+        if Path(filepath).suffix.lower() not in DECODED_EXTENSIONS:
+            return filepath
+        wav_path = self.decoded_wav_path(filepath)
+        return wav_path if os.path.exists(wav_path) else None
+
+    def playable_path(self, filepath, load=None):
         """The file pygame should load for `filepath`.
 
         pygame plays most formats itself. M4A and AAC it can't, so those are decoded with
         PyAV into a temporary 16-bit WAV (kept in the temp folder, removed when the app closes)
-        and that WAV is played instead - seeking and the waveform then work as for any WAV.
-        `force` decodes any format this way (used when pygame can't read a file's samples)."""
-        if not force and Path(filepath).suffix.lower() not in DECODED_EXTENSIONS:
+        and that WAV is played instead - seeking and the waveform then work as for any WAV."""
+        if Path(filepath).suffix.lower() not in DECODED_EXTENSIONS:
             return filepath
         if not AV_AVAILABLE:
             raise RuntimeError("Playing M4A/AAC and video files needs the 'av' package - run: pip install av")
 
-        stat = os.stat(filepath)
-        key = hashlib.sha1(f"{os.path.abspath(filepath)}|{stat.st_mtime_ns}|{stat.st_size}".encode()).hexdigest()[:16]
+        wav_path = self.decoded_wav_path(filepath)
         os.makedirs(DECODED_CACHE_DIRECTORY, exist_ok=True)
-        wav_path = os.path.join(DECODED_CACHE_DIRECTORY, f"{key}.wav")
         if os.path.exists(wav_path):
             return wav_path
 
@@ -4930,6 +5126,8 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                         silent.setframerate(rate)
                         second = b"\x00" * (rate * 4)
                         for _ in range(int(seconds)):
+                            if load:
+                                load.check()
                             silent.writeframes(second)
                         silent.writeframes(b"\x00" * (int((seconds % 1) * rate) * 4))
                     os.replace(temp_path, wav_path)
@@ -4945,7 +5143,12 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                     """Decoded audio frames. A corrupt packet is skipped (real AAC streams can
                     have the odd bad frame) instead of giving up on the whole file."""
                     nonlocal skipped
+                    total = container.duration / 1e6 if container.duration else 0.0
                     for packet in container.demux(stream):
+                        if load:
+                            load.check()
+                            if total and packet.pts is not None:
+                                load.progress = min(1.0, max(0.0, float(packet.pts * packet.time_base) / total))
                         try:
                             yield from packet.decode()
                         except av.error.InvalidDataError:
@@ -4976,7 +5179,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                 finally:
                     if out is not None:
                         out.close()
-        except Exception:
+        except BaseException:  # including LoadCancelled
             try:
                 os.remove(temp_path)  # don't leave a half-written file behind
             except OSError:
@@ -5020,7 +5223,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             return f"{khz}  (higher than CD quality)"
         return f"{khz}  (below CD quality)"
 
-    def get_track_length(self, filepath):
+    def get_track_length(self, filepath, report=True):
         """Get accurate track length using mutagen"""
         try:
             ext = Path(filepath).suffix.lower()
@@ -5056,19 +5259,21 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         except Exception as e:
             error_msg = f"Error getting track length: {str(e)}"
             LOG.error(error_msg, exc_info=True)
-            self.show_status(f"⚠ {error_msg}", duration=3000, status_type="warning")
+            if report:
+                self.show_status(f"⚠ {error_msg}", duration=3000, status_type="warning")
             return 180  # 3 minutes default
 
     EARTH_BANDS = 24  # frequency bands shown by the Solar system visualization (mirrored left/right)
     SPEC_BANDS = 64   # bands analysed per track; each visualization takes the resolution it needs from these
 
-    def build_spectrogram(self, audio, rate):
+    def build_spectrogram(self, audio, rate, load=None):
         """Analyse a whole track once so the visualizations (Solar system, Equalizer) can follow the real music.
 
-        Stores, at ~25 frames per second, the energy in SPEC_BANDS log-spaced frequency bands
+        Returns, as attribute names and values for the window to take over, at ~25 frames per second, the energy in SPEC_BANDS log-spaced frequency bands
         (bass .. treble, scaled 0..1 against that band's own range in this track) and the
         overall loudness (0..1). Playback just looks the current frame up.
         """
+        result = {}
         try:
             audio = np.asarray(audio, np.float32)
             audio = audio - float(np.mean(audio))
@@ -5077,14 +5282,14 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             usable = (len(audio) // step) * step
             if usable > 0:
                 small = audio[:usable].reshape(-1, step).mean(axis=1).astype(np.float32)
-                self.viz_audio = small
-                self.viz_audio_rate = rate / step
-                self.viz_audio_peak = max(float(np.percentile(np.abs(small), 99.5)), 1e-4)
+                result["viz_audio"] = small
+                result["viz_audio_rate"] = rate / step
+                result["viz_audio_peak"] = max(float(np.percentile(np.abs(small), 99.5)), 1e-4)
             win = 2048
             hop = max(1, int(rate / 25))
             n = (len(audio) - win) // hop + 1
             if n < 2:
-                return
+                return result
             window = np.hanning(win).astype(np.float32)
             freqs = np.fft.rfftfreq(win, 1.0 / rate)
             edges = np.geomspace(40.0, min(14000.0, rate * 0.45), self.SPEC_BANDS + 1)
@@ -5098,6 +5303,8 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             rms = np.empty(n, np.float32)
             offsets = np.arange(win)
             for first in range(0, n, 400):
+                if load:
+                    load.check()
                 last = min(n, first + 400)
                 starts = np.arange(first, last) * hop
                 frames = audio[starts[:, None] + offsets]
@@ -5109,14 +5316,15 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             db = 20.0 * np.log10(spec + 1e-6)
             lo = np.percentile(db, 10, axis=0)
             hi = np.percentile(db, 99, axis=0)
-            self.viz_spec = np.clip((db - lo) / np.maximum(hi - lo, 6.0), 0.0, 1.0).astype(np.float32)
+            result["viz_spec"] = np.clip((db - lo) / np.maximum(hi - lo, 6.0), 0.0, 1.0).astype(np.float32)
             vdb = 20.0 * np.log10(rms + 1e-6)
             vlo, vhi = np.percentile(vdb, 5), np.percentile(vdb, 99)
-            self.viz_vol = np.clip((vdb - vlo) / max(vhi - vlo, 6.0), 0.0, 1.0).astype(np.float32)
-            self.viz_spec_fps = rate / hop
+            result["viz_vol"] = np.clip((vdb - vlo) / max(vhi - vlo, 6.0), 0.0, 1.0).astype(np.float32)
+            result["viz_spec_fps"] = rate / hop
         except Exception as e:
             LOG.warning(f"Could not analyse the spectrum: {e}")
-            self.viz_spec = None
+            result["viz_spec"] = None
+        return result
 
     def viz_levels(self, bands, key, idle=0.06):
         """(levels per band 0..1, loudness 0..1) of the music playing right now, for a visualization
@@ -5131,7 +5339,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             if not hasattr(self, "_viz_lv"):
                 self._viz_lv, self._viz_vol = {}, {}
             self._viz_vol[key] = 0.0
-        if not self.is_playing or self.is_paused:
+        if not self.is_playing or self.is_paused or (self.viz_spec is None and self._load is not None):
             target, vol = np.full(bands, idle, np.float32), 0.0
         elif self.viz_spec is not None and self.track_length > 0:
             pos = (time.time() - self.track_start_time) * self.viz_spec_fps
@@ -5157,10 +5365,30 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         """(levels per band 0..1, loudness 0..1) for the Solar system visualization right now"""
         return self.viz_levels(self.EARTH_BANDS, "earth")
 
-    def extract_waveform_data(self, filepath):
-        """Extract waveform amplitude data from audio file with envelope detection"""
-        self.viz_spec = None  # the spectrogram is rebuilt below from the decoded audio
-        self.viz_audio = None  # ... and so is the low-rate copy of the audio the Waveform view draws from
+    @staticmethod
+    def decode_mono(filepath, rate, load=None):
+        """All the sound of a file as one channel of float samples at `rate`, for the analysis"""
+        with av.open(filepath) as container:
+            stream = container.streams.audio[0]
+            resampler = av.AudioResampler(format="flt", layout="mono", rate=rate)
+            parts = []
+            for packet in container.demux(stream):
+                if load:
+                    load.check()
+                try:
+                    frames = packet.decode()
+                except av.error.InvalidDataError:
+                    continue  # the odd corrupt packet: skip it
+                for frame in frames:
+                    parts.extend(out.to_ndarray()[0] for out in resampler.resample(frame))
+            parts.extend(out.to_ndarray()[0] for out in resampler.resample(None))
+        return np.concatenate(parts)
+
+    def extract_waveform_data(self, filepath, load=None):
+        """Extract waveform amplitude data from audio file with envelope detection.
+
+        Returns (waveform, sample rate, spectrogram data from build_spectrogram). Runs on the loading thread."""
+        analysis = {}
         try:
             ext = Path(filepath).suffix.lower()
 
@@ -5188,14 +5416,14 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
                     # If stereo, convert to mono by averaging channels
                     if n_channels == 2:
-                        audio_data = audio_data.reshape(-1, 2).mean(axis=1)
+                        audio_data = audio_data.reshape(-1, 2).mean(axis=1, dtype=np.float32)
 
                     # Normalize to -1 to 1
                     audio_data = audio_data.astype(np.float32)
                     max_val = np.max(np.abs(audio_data))
                     if max_val > 0:
                         audio_data = audio_data / max_val
-                    self.build_spectrogram(audio_data, framerate)
+                    analysis = self.build_spectrogram(audio_data, framerate, load)
 
                     # Calculate envelope using Hilbert transform for better amplitude representation
                     if SCIPY_AVAILABLE:
@@ -5243,63 +5471,69 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                             waveform.append(rms)
                         waveform = np.array(waveform)
 
-                    return waveform, framerate
+                    return waveform, framerate, analysis
 
             else:
-                # For other formats (MP3, OGG, FLAC, AIFF), try to use pygame Sound
+                # Other formats (MP3, OGG, FLAC, AIFF) are decoded with PyAV. pygame.mixer.Sound is only the fallback:
+                # it keeps the mixer locked while it decodes, so the window waits on its next "is it still playing?"
+                audio_data, rate = None, 44100
+                if AV_AVAILABLE:
+                    try:
+                        audio_data = self.decode_mono(filepath, rate, load)
+                    except Exception as e:
+                        LOG.warning(f"Could not extract audio from {ext} file with PyAV: {e}")
                 try:
-                    sound = pygame.mixer.Sound(filepath)
-                    # Get raw audio data from Sound object
-                    audio_array = pygame.sndarray.array(sound)
-
-                    # Convert to mono if stereo
-                    if len(audio_array.shape) > 1:
-                        audio_data = audio_array.mean(axis=1)
-                    else:
-                        audio_data = audio_array
+                    if audio_data is None:
+                        audio_array = pygame.sndarray.array(pygame.mixer.Sound(filepath))
+                        # Convert to mono if stereo
+                        if len(audio_array.shape) > 1:
+                            audio_data = audio_array.mean(axis=1, dtype=np.float32)
+                        else:
+                            audio_data = audio_array.astype(np.float32)
+                        mixer_init = pygame.mixer.get_init()
+                        rate = mixer_init[0] if mixer_init else 44100
 
                     # Normalize
-                    audio_data = audio_data.astype(np.float32)
                     max_val = np.max(np.abs(audio_data))
                     if max_val > 0:
                         audio_data = audio_data / max_val
-                    mixer_init = pygame.mixer.get_init()
-                    self.build_spectrogram(audio_data, mixer_init[0] if mixer_init else 44100)
+                    analysis = self.build_spectrogram(audio_data, rate, load)
 
                     # Calculate RMS envelope in chunks
                     chunk_size = max(1, len(audio_data) // 5000)
                     waveform = []
                     for i in range(0, len(audio_data), chunk_size):
+                        if load:
+                            load.check()
                         chunk = audio_data[i:i+chunk_size]
                         rms = np.sqrt(np.mean(chunk**2))
                         waveform.append(rms)
                     waveform = np.array(waveform)
 
-                    return waveform, 44100
+                    return waveform, rate, analysis
 
                 except Exception as e:
-                    LOG.warning(f"Could not extract audio from {ext} file with pygame: {e}")
-                    if AV_AVAILABLE:  # some variants (e.g. compressed AIFF) only PyAV can read
-                        try:
-                            return self.extract_waveform_data(self.playable_path(filepath, force=True))
-                        except Exception as av_error:
-                            LOG.warning(f"PyAV could not decode the {ext} file either: {av_error}")
+                    LOG.warning(f"Could not extract audio from {ext} file: {e}")
                     # Fallback: create estimated waveform based on duration
-                    duration = self.get_track_length(filepath)
+                    duration = self.get_track_length(filepath, report=False)
                     samples = int(duration * 100)
                     waveform = np.random.random(samples) * 0.3 + 0.2
-                    return waveform, 44100
+                    return waveform, 44100, analysis
 
         except Exception as e:
             error_msg = f"Error extracting waveform: {str(e)}"
             LOG.error(error_msg, exc_info=True)
             # Return empty waveform on error
-            return np.zeros(1000), 44100
+            return np.zeros(1000), 44100, analysis
 
     def toggle_play(self):
         LOG.info(f"Play/Pause pressed (playing={self.is_playing}, paused={self.is_paused}, tracks={len(self.playlist)})")
         if not self.playlist:
             self.show_status("⚠ Playlist is empty. Add music files first.", status_type="warning")
+            return
+
+        if self._load is not None and self._load.starting:
+            self.show_status("⏳ Still preparing this track - it starts by itself (Stop cancels)", 3000)
             return
 
         if not self.is_playing:
@@ -5337,6 +5571,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
     def stop(self):
         LOG.info("Stop pressed")
+        self.cancel_track_load()
         pygame.mixer.music.stop()
         self.stop_video()
         self.is_playing = False
@@ -5482,7 +5717,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         track = self.playlist[self.current_track_index]
         pygame.mixer.music.stop()               # Reload and play from the new position
         try:
-            pygame.mixer.music.load(self.playable_path(track))
+            pygame.mixer.music.load(self.current_play_path or self.playable_path(track))
             pygame.mixer.music.play(start=position)
             self.track_start_time = time.time() - position
             self.play_offset = position
@@ -6031,13 +6266,17 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         if self.is_playing and not self.is_paused and not self.seeking:
             # Check if track ended
             if not pygame.mixer.music.get_busy():
-                if self.repeat_enabled:
-                    # Repeat current track
-                    self.load_and_play()
-                elif self.auto_advance:
-                    self.next_track()
-                else:
-                    self.stop()
+                self._auto_advancing = True
+                try:
+                    if self.repeat_enabled:
+                        # Repeat current track
+                        self.load_and_play()
+                    elif self.auto_advance:
+                        self.next_track()
+                    else:
+                        self.stop()
+                finally:
+                    self._auto_advancing = False
             else:
                 # Update progress using elapsed time
                 if self.track_length > 0:
@@ -6772,7 +7011,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         (0.5 = silence), like an oscilloscope: the trace starts on a rising zero crossing so a
         steady tone stands still instead of scrolling."""
         flat = np.full(points, 0.5)
-        if not self.is_playing or self.is_paused:
+        if not self.is_playing or self.is_paused or (self.viz_audio is None and self._load is not None):
             return flat
         audio = self.viz_audio
         if audio is None or self.track_length <= 0:
@@ -8150,7 +8389,8 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
 
         self.viz_canvas.create_text(
             width / 2, center_y,
-            text="Press Play to start music",
+            text=("Press Play to start music" if self._load is None else
+                  "Preparing the track..." if self._load.starting else "Analysing the track..."),
             fill="#666666",
             font=("Arial", 14)
         )
