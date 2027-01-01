@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang='en-US' xml:lang='en-US'>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sonara Documentation - Media Downloader</title>
+<link rel="icon" href="images/sonara.ico" type="image/x-icon">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="site-header"></header>
+<script src="nav.js"></script>
+<script src="zoom.js" defer></script>
+<section id="media_downloader">
+<div class="container">
+<center><h1>Media Downloader</h1></center>
+<div class="doc-meta">
+<span><strong>Last Updated Date:</strong> <span id="doc-last-updated"></span></span>
+<span><strong>Document Owner:</strong> Marian Platonov</span>
+<span><strong>Estimated Read Time:</strong> <span id="doc-read-time">&#128214; ...</span></span>
+</div>
+
+The Media Downloader saves the <b>video</b> or the <b>music</b> behind a web link to your computer, so you can watch or listen without internet. Open <b>Tools</b> and click the <b>Media Downloader</b> card.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/media_downloader.png' width="700" alt="Media Downloader" class="responsive">
+</label>
+</div>
+</center>
+
+
+<h4 id="how_to_use">How to use it</h4>
+<ol>
+<li>Paste one or more links into the box, <b>one per line</b>.</li>
+<li>Choose <b>Save as</b>:
+<ul>
+<li><b>Video</b> - pick the <b>Video quality</b>. It is an upper limit: with 1080p, a video that only exists in 720p is saved in 720p.</li>
+<li><b>Music (audio only)</b> - pick the <b>Format</b> (MP3, M4A (AAC), OGG (Vorbis), OPUS, FLAC or WAV) and, for the lossy formats, the <b>Quality</b>.</li>
+</ul>
+</li>
+<li>Click <b>Change folder...</b> to choose where the files go (the default is the <b>downloads</b> folder of Sonara).</li>
+<li>Click <b>Download</b>. The status of each link is shown in the table.</li>
+<li>Click <b>Open folder</b> to see the files. To play them in Sonara, add them to the playlist on the Player tab.</li>
+</ol>
+
+<h4 id="links">Which links work</h4>
+<ul>
+<li>YouTube and many other video platforms.</li>
+<li>Web pages that have a video in them.</li>
+<li>Direct links to a video or audio file, and streaming links (.m3u8).</li>
+</ul>
+<div class="callout-blue">Downloading needs an internet connection; playing the saved files does not. A JavaScript runtime (<b>Node.js</b>) is recommended for YouTube: without it some qualities may be missing.</div>
+
+<b>Not possible:</b> protected (DRM) content such as paid streaming services, videos that need you to sign in, and live streams while they are on air. A link to a whole playlist saves every video in it.
+
+<p>Videos are usually saved as <b>MP4</b>, sometimes as <b>WebM</b> or <b>MKV</b>, depending on what the site offers. The picture and sound are not re-encoded, so no quality is lost. A file never replaces an existing one: when the name is taken, the new file is saved as <b>name (2)</b>.</p>
+
+<p>Only download content that you have the right to keep, and check the terms of the site.</p>
+
+<h4 id="problems">If a download fails</h4>
+Click <b>Details</b> on the row to read the reason. Video sites change often, so a link that stopped working may work again after <b>yt-dlp</b> is updated. <b>Retry failed</b> tries again. For YouTube errors such as <i>403 Forbidden</i>, see <a href="troubleshooting.html#downloader">Troubleshooting - YouTube downloads</a>.
+
+</div>
+</section>
+<footer>
+<div class="container">
+<p>&copy; <span id="year"></span> Sonara. All rights reserved.</p>
+</div>
+</footer>
+<script>
+document.getElementById("year").textContent = new Date().getFullYear();
+document.getElementById("doc-last-updated").textContent = new Date(document.lastModified)
+    .toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+var pageSections = document.querySelectorAll("body > section");
+var pageText = Array.prototype.map.call(pageSections, function (section) {
+    return section.innerText || section.textContent || "";
+}).join(" ");
+var wordCount = pageText.trim().split(/\s+/).filter(Boolean).length;
+var readTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
+document.getElementById("doc-read-time").textContent = "\uD83D\uDCD6 " + readTimeMinutes + " min";
+</script>
+</body>
+</html>

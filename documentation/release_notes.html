@@ -22,14 +22,43 @@
 </div>
 </section>
 
+<section id="download">
+<div class="container">
+<h4>Where to get Sonara</h4>
+<p>Download the newest version from the <a href="https://github.com/marian-platonov/Sonara/releases/latest" target="_blank" rel="noopener noreferrer">release notes on GitHub</a>: under <b>Assets</b>, choose <b>Sonara_vX.Y.zip</b> (the <i>Source code</i> files are not the app), unzip it and run <b>Sonara.exe</b>. From version 1.1 you can also use <a href="home.html#updates">Check for updates</a> on the About tab.</p>
+</div>
+</section>
+
 <!--
 HOW TO ADD A NEW VERSION
 1. Copy the whole <section id="vX.Y"> ... </section> block of the newest version below.
 2. Paste it ABOVE the newest version (newest version first), then change the id, the <h2> and the list items.
 3. Keep the three headings: What's New, Improvements, Bug Fixes. Write "None in this version." if a heading has no entries.
-4. Update the version number in the About tab (music_player.py) if it changed.
+4. Update APP_VERSION in music_player.py (shown on the About tab and used by Check for updates).
+5. Publish on GitHub: a release tagged vX.Y with Sonara_vX.Y.zip AND a releases.json that lists every version,
+   the new one included. Check for updates reads releases.json from the latest release.
 Link a new feature to its documentation page with: <a href="page.html#anchor" style="text-decoration:none;"><b>Feature name</b></a>
 -->
+
+<section id="v1.1">
+<div class="container">
+<h2>v1.1</h2>
+<h4>What's New</h4>
+<ul>
+<li><a href="media_downloader.html" style="text-decoration:none;"><b>Media Downloader</b></a><br>A new tool that saves videos or music from web links (YouTube, other video platforms, web pages with a video and direct file links) to a folder of your choice, so you can play them without internet.</li>
+<li><a href="home.html#updates" style="text-decoration:none;"><b>Check for updates</b></a><br>A button on the About tab that tells you whether a newer version of Sonara is published, and downloads it to your Downloads folder. Sonara can also check by itself when it starts: switch on <b>Check for updates on startup</b> in Settings (off by default).</li>
+</ul>
+<h4>Improvements</h4>
+<ul>
+<li><a href="player.html#lyrics" style="text-decoration:none;"><b>Fetch Lyrics no longer freezes the window</b></a><br>Lyrics are now searched for in the background, so you can keep using Sonara while you wait. The button shows <b>Fetching...</b> until the result arrives. If you choose another song in the meantime, the lyrics are still saved for the song you searched for.</li>
+<li><a href="home.html" style="text-decoration:none;"><b>New look for the About tab</b></a><br>The long text list is replaced by cards for each group of features, with the keyboard shortcuts, the file types Sonara plays and a <b>What's new</b> button. The cards rearrange to suit the width of the window.</li>
+</ul>
+<h4>Bug Fixes</h4>
+<ul>
+<li>None in this version.</li>
+</ul>
+</div>
+</section>
 
 <section id="v1.0">
 <div class="container">

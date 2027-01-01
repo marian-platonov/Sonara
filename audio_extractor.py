@@ -148,6 +148,17 @@ def find_executable(name):
     return None
 
 
+def js_runtimes():
+    """yt-dlp's 'js_runtimes' option. YouTube needs a JavaScript runtime to unlock all formats; yt-dlp only
+    looks for deno by default, so say explicitly which one to use, by absolute path: yt-dlp never searches
+    for a bare name itself (an empty dict means no runtime)."""
+    for name in ("deno", "node", "bun"):
+        exe = find_executable(name)
+        if exe:
+            return {name: {"path": exe}}
+    return {}
+
+
 class ExtractJob:
     """One row of the table: a file or link, how far it got, and what happened to it."""
     _next_id = 1
@@ -407,6 +418,8 @@ class _YdlLogger:
         text = _clean_ydl_text(msg)
         if "writing DASH" in text or "Install ffmpeg" in text:
             return        # about yt-dlp's own post-processing; the extractor converts the audio itself
+        if "Falling back on generic information extractor" in text:
+            return        # normal for an ordinary web page with a video in it, not a problem
         if "JavaScript runtime" in text:
             # The audio still downloads without one; keep the note but don't flag the job as having warnings
             self.job.log("INFO", "No JavaScript runtime (Node.js or Deno) was found for YouTube, so some formats "
@@ -452,19 +465,11 @@ def download_audio(job, url, tmpdir):
         "socket_timeout": 30,
         "retries": 3,
     }
-    # YouTube needs a JavaScript runtime to unlock all audio formats. yt-dlp only looks for deno by
-    # default, so say explicitly which one to use, by absolute path: yt-dlp never searches for a bare name
-    # itself (an empty dict means no runtime).
-    base_opts["js_runtimes"] = {}
-    for name in ("deno", "node", "bun"):
-        exe = find_executable(name)
-        if exe:
-            base_opts["js_runtimes"] = {name: {"path": exe}}
-            break
+    base_opts["js_runtimes"] = js_runtimes()
 
     # YouTube now and then answers a download with "403 Forbidden" even though the same link works a
     # moment later (or in another format), so a few tries are made, alternating the preferred format.
-    formats = ["bestaudio/best", "bestaudio[ext=m4a]/bestaudio/best", "bestaudio/best"]
+    formats = ["bestaudio/best", "bestaudio[ext=m4a]/bestaudio/best"] * 2 + ["bestaudio/best"]
     info = None
     for attempt, fmt in enumerate(formats, 1):
         got.clear()
@@ -482,7 +487,7 @@ def download_audio(job, url, tmpdir):
             transient = "403" in msg or "Forbidden" in msg or "unable to download video data" in msg
             if transient and attempt < len(formats):
                 job.log("INFO", f"The download was refused ({msg}). Trying again ({attempt + 1}/{len(formats)})...")
-                time.sleep(1.5)
+                time.sleep(1.5 * attempt)          # wait a little longer every time
                 continue
             if transient:
                 msg += ("\nYouTube refused the download several times in a row. This is usually temporary: "

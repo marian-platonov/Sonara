@@ -39,7 +39,10 @@ def main():
         "pygame": "pygame",
         "numpy": "numpy",
         "av": "av",
-        "yt-dlp": "yt_dlp"
+        "yt-dlp": "yt_dlp",
+        "pillow": "PIL",
+        "mutagen": "mutagen",
+        "scipy": "scipy"
     }
 
     missing_packages = []

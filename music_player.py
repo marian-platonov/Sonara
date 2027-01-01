@@ -43,6 +43,8 @@ import threading
 import traceback
 import audio_extractor
 import audio_converter
+import media_downloader
+import update_checker
 import webbrowser
 import subprocess
 import socket
@@ -65,6 +67,9 @@ try:
     SCIPY_AVAILABLE = True
 except ImportError:
     SCIPY_AVAILABLE = False
+
+# Shown on the About tab and compared with the published releases (Check for updates)
+APP_VERSION = "1.1"
 
 # Audio files the player accepts (used by Add Files, Add Folder and drag-and-drop)
 AUDIO_EXTENSIONS = ('.mp3', '.wav', '.ogg', '.flac', '.aiff', '.aif', '.m4a', '.aac')
@@ -1615,6 +1620,8 @@ class MusicPlayer(ctk.CTk):
         # Songs opened from Windows ("Open with Sonara.exe") arrive here, from the command line or from a later Sonara
         self._last_open_time = 0.0
         self.after(300, self.poll_open_requests)
+        if self.check_updates_on_startup:       # off unless switched on in Settings
+            self.after(1500, lambda: self.update_row.check(at_startup=True))
 
         # Open maximized / minimized if chosen in Settings
         if self.startup_window_state == "Maximized":
@@ -1641,6 +1648,7 @@ class MusicPlayer(ctk.CTk):
                  f"playlist={len(self.playlist)} tracks)")
         LOG.info("=" * 80)
         try:
+            self.update_row.stop()
             self.cancel_track_load()
             self.wait_for_track_loads(timeout=5.0)  # a decode in progress is writing into the cache
             self.stop_video()
@@ -2005,6 +2013,7 @@ class MusicPlayer(ctk.CTk):
     DOC_TOOL_PAGES = {
         "Audio File Converter": "audio_converter.html",
         "Audio Extractor": "audio_extractor.html",
+        "Media Downloader": "media_downloader.html",
     }
 
     def help_page_for_tab(self):
@@ -2996,6 +3005,16 @@ class MusicPlayer(ctk.CTk):
         autoload_switch = ctk.CTkSwitch(autoload_frame, text="", variable=self.autoload_var)
         autoload_switch.pack(side="right", padx=10, pady=10)
 
+        # Check for updates at start-up (the button on the About tab works either way)
+        updates_frame = ctk.CTkFrame(self.settings_scroll, fg_color=self.tabview_fg_color)
+        updates_frame.pack(fill="x", padx=20, pady=10)
+
+        ctk.CTkLabel(updates_frame, text="Check for updates on startup:").pack(side="left", padx=10, pady=10)
+
+        self.check_updates_var = ctk.BooleanVar(value=self.check_updates_on_startup)
+        updates_switch = ctk.CTkSwitch(updates_frame, text="", variable=self.check_updates_var)
+        updates_switch.pack(side="right", padx=10, pady=10)
+
         # File Locations Section
         location_section_label = ctk.CTkLabel(
             self.settings_scroll,
@@ -3217,6 +3236,7 @@ class MusicPlayer(ctk.CTk):
     TOOLS = (  # (name, icon file in the images folder, description)
         ("Audio File Converter", "audio_converter.png", "Convert audio files between formats (MP3, WAV, FLAC, M4A, OGG ...)."),
         ("Audio Extractor", "audio_extractor.png", "Extract the audio track from video files."),
+        ("Media Downloader", "media_downloader.png", "Save videos or music from web links to watch without internet."),
     )
 
     def setup_tools_tab(self):
@@ -3269,6 +3289,7 @@ class MusicPlayer(ctk.CTk):
         self.tool_desc.pack(pady=4)
         self.extractor_panel = None   # built the first time Audio Extractor is picked
         self.converter_panel = None   # built the first time Audio File Converter is picked
+        self.downloader_panel = None  # built the first time Media Downloader is picked
         self.selected_tool = None
 
     def select_tool(self, name):
@@ -3280,22 +3301,27 @@ class MusicPlayer(ctk.CTk):
                 btn.configure(border_color=("#1f6aa5", "#5aa9e6"))
             else:
                 btn.configure(border_color=("#b0b0b0", "#444444"))
-        if name in ("Audio Extractor", "Audio File Converter"):
+        if name in ("Audio Extractor", "Audio File Converter", "Media Downloader"):
             self.tool_placeholder.pack_forget()
             if name == "Audio Extractor":
                 if self.extractor_panel is None:
                     self.extractor_panel = audio_extractor.AudioExtractorPanel(self.tool_panel, self)
-                panel, other = self.extractor_panel, self.converter_panel
-            else:
+                panel = self.extractor_panel
+            elif name == "Audio File Converter":
                 if self.converter_panel is None:
                     self.converter_panel = audio_converter.AudioConverterPanel(self.tool_panel, self)
-                panel, other = self.converter_panel, self.extractor_panel
-            if other is not None:
-                other.pack_forget()          # keeps its list and any running job
+                panel = self.converter_panel
+            else:
+                if self.downloader_panel is None:
+                    self.downloader_panel = media_downloader.MediaDownloaderPanel(self.tool_panel, self)
+                panel = self.downloader_panel
+            for other in (self.extractor_panel, self.converter_panel, self.downloader_panel):
+                if other is not None and other is not panel:
+                    other.pack_forget()      # keeps its list and any running job
             panel.refresh_output_label()
             panel.pack(fill="both", expand=True)
         else:
-            for panel in (self.extractor_panel, self.converter_panel):
+            for panel in (self.extractor_panel, self.converter_panel, self.downloader_panel):
                 if panel is not None:
                     panel.pack_forget()
             desc = next(d for n, _, d in self.TOOLS if n == name)
@@ -3303,151 +3329,175 @@ class MusicPlayer(ctk.CTk):
             self.tool_desc.configure(text=f"{desc}\n\nComing soon.")
             self.tool_placeholder.pack(fill="both", expand=True)
 
+    # ---------------------------------------------------------------- About tab
+    # Colours as (light mode, dark mode), so CustomTkinter restyles the page by itself
+    ABOUT_CARD = ("#f4f5f7", "#2f3335")
+    ABOUT_BORDER = ("#d3d6da", "#43494c")
+    ABOUT_CHIP = ("#e2e8ef", "#3b4145")
+    ABOUT_MUTED = ("#5c6670", "#9aa7b2")
+    ABOUT_ACCENT = ("#1f6aa5", "#5aa9e6")
+
+    ABOUT_CARDS = (  # (icon in the images folder, title, text lines, chips)
+        ("play.png", "Playback",
+         ("Play, pause, stop, previous, next, shuffle, repeat and volume",
+          "Click or drag the progress bar to jump anywhere in a song",
+          "Video files play in the player, with Full Screen",
+          "Open songs from Windows with Open with Sonara.exe"), ()),
+        ("playlist.png", "Playlist",
+         ("Add single files or whole folders",
+          "Search while you type and select several tracks at once",
+          "Rename a song: the file on disk and the playlist entry",
+          "Saved and loaded automatically"), ()),
+        ("wave.ico", "Visualizations",
+         ("Ten live views, shown beside the music or in Full Screen",
+          "Copy the picture to the clipboard or save it as an image"), tuple(VIZ_LABELS)),
+        ("tools.png", "Tools",
+         ("Audio File Converter: convert files or whole folders",
+          "Audio Extractor: save the sound of videos and web links",
+          "Media Downloader: save videos or music from web links, to play without internet"), ()),
+        ("sheet_of_paper.png", "Lyrics",
+         ("Shown from an .lrc file in the lyrics folder",
+          "Or found online with Fetch Lyrics"), ()),
+        ("settings.png", "Make it yours",
+         ("Dark, Light or System theme",
+          "Auto-advance, shuffle and repeat",
+          "Start the window Normal, Maximized or Minimized",
+          "Playlist backup and restore"), ()),
+        ("help_color.png", "Help and logs",
+         ("The ? button or Alt+I opens the page for the tab you are on",
+          "A log file per month is written to the logs folder",
+          "Reporting a problem? Attach the log file shown in Settings"), ()),
+    )
+    ABOUT_SHORTCUTS = (("Space", "Play / pause"), ("↑  ↓", "Move in the playlist"), ("Enter", "Play the selected track"),
+                       ("Ctrl + A", "Select all tracks"), ("Delete", "Remove the selected tracks"),
+                       ("Alt + I", "Open the documentation"))
+    ABOUT_FORMATS = ("MP3", "WAV", "OGG", "FLAC", "AIFF", "M4A", "AAC", "MP4", "MKV", "AVI", "MOV", "WEBM")
+
+    def about_icon(self, filename, size):
+        """CTkImage of a file in the images folder, or None if it can't be loaded"""
+        try:
+            img = Image.open(os.path.join(self.images_dir, filename)).convert("RGBA")
+            return ctk.CTkImage(light_image=img, dark_image=img, size=(size, size))
+        except Exception as e:
+            LOG.warning(f"About tab icon {filename} not loaded: {e}")
+            return None
+
+    def about_card(self, parent, **grid):
+        card = ctk.CTkFrame(parent, fg_color=self.ABOUT_CARD, border_color=self.ABOUT_BORDER, border_width=1,
+                            corner_radius=14)
+        if grid:
+            card.grid(padx=7, pady=7, sticky="nsew", **grid)
+        return card
+
+    def about_chips(self, parent, names, per_row):
+        """Small rounded labels, `per_row` of them on a line"""
+        box = ctk.CTkFrame(parent, fg_color="transparent")
+        for i, name in enumerate(names):
+            ctk.CTkLabel(box, text=name, fg_color=self.ABOUT_CHIP, corner_radius=8, height=24,
+                         font=ctk.CTkFont(size=11)).grid(row=i // per_row, column=i % per_row, padx=3, pady=3,
+                                                          sticky="ew")
+        return box
+
     def setup_about_tab(self):
-        """Setup about tab"""
-        # Title
-        title = ctk.CTkLabel(
-            self.tab_about,
-            text="Sonara",
-            font=ctk.CTkFont(size=24, weight="bold"),
-            text_color=("#1f6aa5", "#5aa9e6")
-        )
-        title.pack(pady=20)
+        """Setup about tab: a header card, then cards that reflow with the window's width"""
+        page = ctk.CTkScrollableFrame(self.tab_about, fg_color=self.tabview_fg_color)
+        page.pack(fill="both", expand=True, padx=8, pady=(4, 8))
 
-        version = ctk.CTkLabel(self.tab_about, text="Version 1.0", font=ctk.CTkFont(size=14))
-        version.pack(pady=5)
+        # Header: icon, name and version, and the two buttons
+        hero = self.about_card(page)
+        hero.pack(fill="x", padx=7, pady=(4, 7))
+        hero.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(hero, text="", image=self.about_icon("wave.ico", 84)).grid(row=0, column=0, padx=(24, 18), pady=22)
 
-        description = ctk.CTkLabel(
-            self.tab_about,
-            text="A feature-rich music player with dynamic visualizations\nbuilt with CustomTkinter and Pygame",
-            justify="center",
-            font=ctk.CTkFont(size=12)
-        )
-        description.pack(pady=(10, 0))
+        names = ctk.CTkFrame(hero, fg_color="transparent")
+        names.grid(row=0, column=1, sticky="w", pady=18)
+        title_row = ctk.CTkFrame(names, fg_color="transparent")
+        title_row.pack(anchor="w")
+        ctk.CTkLabel(title_row, text="Sonara", font=ctk.CTkFont(size=34, weight="bold"),
+                     text_color=self.ABOUT_ACCENT).pack(side="left")
+        ctk.CTkLabel(title_row, text=f"Version {APP_VERSION}",fg_color=("#1f6aa5", "#1f6aa5"), text_color="#ffffff",
+                     corner_radius=11, height=22, font=ctk.CTkFont(size=11, weight="bold")
+                     ).pack(side="left", padx=(12, 0), pady=(8, 0))
+        ctk.CTkLabel(names, text="Music and video player with live visualizations",
+                     font=ctk.CTkFont(size=14)).pack(anchor="w")
+        ctk.CTkLabel(names, text="Built by Marian Platonov with CustomTkinter and Pygame",
+                     font=ctk.CTkFont(size=12), text_color=self.ABOUT_MUTED).pack(anchor="w")
 
-        author = ctk.CTkLabel(
-            self.tab_about,
-            text="Built by Marian Platonov",
-            font=ctk.CTkFont(size=12)
-        )
-        author.pack(pady=(4, 10))
+        actions = ctk.CTkFrame(hero, fg_color="transparent")
+        actions.grid(row=0, column=2, padx=(8, 24))
+        ctk.CTkButton(actions, text=" Documentation", image=self.help_image, compound="left", width=170, height=34,
+                      corner_radius=10, command=lambda: self.open_help("home.html")).pack(pady=(0, 8))
+        ctk.CTkButton(actions, text="What's new", width=170, height=34, corner_radius=10, fg_color="transparent",
+                      border_width=1, border_color=self.ABOUT_ACCENT, text_color=self.ABOUT_ACCENT,
+                      hover_color=self.ABOUT_CHIP, command=lambda: self.open_help("release_notes.html")).pack()
+        check_button = ctk.CTkButton(actions, text="Check for updates", width=170, height=34, corner_radius=10,
+                                     fg_color="transparent", border_width=1, border_color=self.ABOUT_ACCENT,
+                                     text_color=self.ABOUT_ACCENT, hover_color=self.ABOUT_CHIP)
+        check_button.pack(pady=(8, 0))
+        # The result of a check is a line across the bottom of the card, hidden until there is one
+        self.update_row = update_checker.UpdateRow(hero, self, check_button, APP_VERSION)
+        self.update_row.grid(row=1, column=0, columnspan=3, sticky="ew", padx=24, pady=(0, 16))
+        self.update_row.grid_remove()
+        check_button.configure(command=self.update_row.check)
 
-        ctk.CTkButton(
-            self.tab_about, text="Open documentation (Alt+I/Alt+i)", image=self.help_image, compound="left",
-            width=200, height=32, corner_radius=10, command=lambda: self.open_help("home.html")
-        ).pack(pady=(0, 6))
+        # Feature cards
+        grid = ctk.CTkFrame(page, fg_color=self.tabview_fg_color)
+        grid.pack(fill="x")
+        cards, texts = [], []
 
-        # Features - styled like the info tooltips in file_lock_checker_application.py
-        # (left-justified text, thin solid border), using the same background
-        # as the Information tab's CTkTextbox
-        textbox_theme = ctk.ThemeManager.theme["CTkTextbox"]
-        mode_index = 0 if ctk.get_appearance_mode() == "Light" else 1
-        box_bg = textbox_theme["fg_color"][mode_index]
-        box_border = textbox_theme["border_color"][mode_index]
-        box_text = textbox_theme["text_color"][mode_index]
+        def heading(card, icon, title):
+            ctk.CTkLabel(card, text=f"  {title}", image=self.about_icon(icon, 28), compound="left",
+                         font=ctk.CTkFont(size=16, weight="bold")).pack(anchor="w", padx=16, pady=(14, 8))
 
-        features_frame = ctk.CTkFrame(
-            self.tab_about,
-            fg_color=textbox_theme["fg_color"],
-            corner_radius=12,
-            border_width=1,
-            border_color=textbox_theme["border_color"]
-        )
-        features_frame.pack(fill="both", expand=True, padx=20, pady=20)
+        for icon, title, lines, chips in self.ABOUT_CARDS:
+            card = self.about_card(grid)
+            cards.append(card)
+            heading(card, icon, title)
+            for line in lines:
+                label = ctk.CTkLabel(card, text=line, justify="left", anchor="w", font=ctk.CTkFont(size=12))
+                label.pack(anchor="w", fill="x", padx=18, pady=3)
+                texts.append(label)
+            if chips:
+                self.about_chips(card, chips, 5).pack(anchor="w", padx=15, pady=(8, 0))
+            ctk.CTkFrame(card, fg_color="transparent", height=10).pack(pady=(0, 3))
 
-        features = tk.Text(
-            features_frame,
-            height=16,
-            wrap="word",
-            bg=box_bg,
-            fg=box_text,
-            bd=0,
-            highlightthickness=0,
-            font=("Segoe UI", 12)
-        )
-        features.pack(side="left", fill="both", expand=True, padx=(10, 0), pady=10)
+        card = self.about_card(grid)
+        cards.append(card)
+        heading(card, "information.png", "Keyboard shortcuts")
+        keys = ctk.CTkFrame(card, fg_color="transparent")
+        keys.pack(anchor="w", padx=18, pady=(0, 14))
+        for row, (key, what) in enumerate(self.ABOUT_SHORTCUTS):
+            ctk.CTkLabel(keys, text=key, width=76, height=24, corner_radius=6, fg_color=self.ABOUT_CHIP,
+                         font=ctk.CTkFont(family="Consolas", size=12, weight="bold")).grid(row=row, column=0, pady=2)
+            ctk.CTkLabel(keys, text=what, font=ctk.CTkFont(size=12)).grid(row=row, column=1, sticky="w", padx=10)
 
-        features_scrollbar = ctk.CTkScrollbar(features_frame, command=features.yview)
-        features_scrollbar.pack(side="right", fill="y", padx=(0, 10), pady=10)
-        features.configure(yscrollcommand=features_scrollbar.set)
+        formats = self.about_card(page)
+        formats.pack(fill="x", padx=7, pady=7)
+        ctk.CTkLabel(formats, text="Plays", font=ctk.CTkFont(size=13, weight="bold")).pack(side="left", padx=(18, 12),
+                                                                                           pady=12)
+        self.about_chips(formats, self.ABOUT_FORMATS, len(self.ABOUT_FORMATS)).pack(side="left", pady=8)
+        ctk.CTkLabel(page, text="© 2026 Marian Platonov  ·  MIT License", font=ctk.CTkFont(size=11),
+                     text_color=self.ABOUT_MUTED).pack(pady=(6, 8))
 
-        # tk.Text isn't appearance-mode aware like CTk widgets, so keep a
-        # reference to restyle it manually when the user switches themes
-        self.about_features_textbox = features
+        layout = {"columns": 0, "wrap": 0}
 
-        features.insert("1.0", """Features:
+        def arrange(event):
+            width = page._reverse_widget_scaling(event.width)       # widget sizes below are unscaled
+            columns = 3 if width >= 1300 else 2 if width >= 840 else 1
+            if columns != layout["columns"]:
+                layout["columns"] = columns
+                for c in range(3):
+                    grid.grid_columnconfigure(c, weight=1 if c < columns else 0,
+                                              uniform="about" if c < columns else "")
+                for i, card in enumerate(cards):
+                    card.grid(row=i // columns, column=i % columns, padx=7, pady=7, sticky="nsew")
+            wrap = max(200, int((width - 40) / columns) - 60)
+            if abs(wrap - layout["wrap"]) > 8:
+                layout["wrap"] = wrap
+                for label in texts:
+                    label.configure(wraplength=wrap)
 
-🎵 Playback Controls
-• Play, Pause, Stop, Next, Previous
-• Shuffle mode (🔀) - Random playback
-• Repeat mode (🔁) - Repeat current track
-• Volume control with visual indicator
-• Progress bar with seeking support
-• Accurate track duration display
-
-📊 Visualizations
-• Waveform - Classic oscilloscope display
-• Amplitude - Real-time amplitude bars (Hilbert transform)
-• Spectrum - Frequency bars
-• Bars - Mirrored bar visualization
-• Solar system - The Sun in the centre, with a turning fiery surface and radiating rays, and the planets orbiting it, starting where they really are today, and the Moon orbiting the Earth; only the Earth has RGB beams, and they follow the music
-• Equalizer - Dynamic rainbow music bar equalizer
-• Matrix - Falling green digital rain
-• Bubbles - Realistic transparent water bubbles floating up and pulsing with the music, every now and then one pops in a burst of droplets
-• Space - Fly through a starfield past planets, spiral galaxies and black holes, like hyperspace
-• Rain - Raindrops on a window at night: beads of water, drops sliding down and leaving trails
-
-🛠 Tools
-• Audio Extractor - Save the audio of video files or web links (e.g. YouTube) as MP3, M4A, OGG, OPUS, FLAC or WAV, with a status table and details for every item; the output folder is set in Settings
-• Audio File Converter - Add audio files or a whole folder, choose the original format and the format to convert to (MP3, M4A, OGG, OPUS, FLAC or WAV), and save the results in a folder of your choice or next to the originals
-
-📂 Playlist Management
-• Add individual files or folders (use buttons)
-• Select and remove tracks
-• Search songs by name with real-time filtering
-• Clear search to show all songs
-• Auto-save/load playlist
-• Persistent across sessions
-• Song duration display in playlist
-
-⌨️ Keyboard Shortcuts
-• Space - Play/Pause
-• Up/Down - Navigate playlist
-• Enter - Play/Pause selected track
-• Double-click - Play track
-• Single-click - Select track
-• Ctrl+Click - Add or remove a track from the selection
-• Shift+Click - Select a range of tracks
-• Ctrl+A - Select all tracks
-• Esc - Deselect the selected tracks
-• Delete - Removes every selected track
-
-💾 Settings
-• Dark/Light themes
-• Auto-advance toggle
-• Shuffle and Repeat modes
-• Persistent settings
-• Open the app Normal, Maximized or Minimized
-• Playlist backup/restore
-• Open songs from Windows (Open with Sonara.exe): added to the playlist and played right away
-• Video files (MP4, MKV, AVI, MOV, WebM...) play in the player, with Full Screen
-• Rename a song from the playlist right-click menu (the file on disk and the playlist)
-
-❓ Help
-• The Help button (top right), or Alt+I/Alt+i, opens the documentation in your web browser, on the page that matches the tab you are on
-• The documentation folder next to the app describes every feature and has a troubleshooting page
-
-📝 Logging & Troubleshooting
-• Writes a debug trace to the "logs" folder next to the app, one file per month (e.g. 2026-12_music_player.log)
-• Records start-up details: Python, OS and library versions, audio mixer and loaded settings
-• Records what you do: play, pause, stop, next, previous, shuffle, repeat, adding or removing tracks, visualization changes, lyrics, settings, and the window being minimized, maximized or closed
-• Records every status-bar message and every error with its full stack trace, including unexpected errors inside the interface
-• Large logs roll over at 25 MB and the last 3 are kept, so the folder never grows without limit
-• The current log file path is shown in Settings - attach that file when reporting a problem
-
-Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
-        """)
-        features.configure(state="disabled")
+        self.tab_about.bind("<Configure>", arrange, add="+")
 
     def update_info_wrap(self):
         """Wrap long values (like folder paths) to the width the table has"""
@@ -3747,69 +3797,99 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         # Try to extract artist and title from filename
         artist, title = self.extract_artist_title(track_name)
 
+        # lyrics.ovh needs both (a made-up artist such as "Unknown" gets HTTP 400), so say what is missing
+        if not artist or not title:
+            self.show_status('⚠ Can\'t fetch lyrics: the file name has no artist. Rename the song to '
+                             '"Artist - Title" (right-click > Rename...) and try again', 8000, status_type="warning")
+            return
+
         # Show what we're searching for
-        if artist:
-            search_query = f"{artist} - {title}"
-            LOG.debug(f"Searching for: Artist='{artist}', Title='{title}'")
-        else:
-            search_query = title
-            LOG.debug(f"Searching for: Title='{title}' (no artist detected)")
+        search_query = f"{artist} - {title}"
+        LOG.debug(f"Searching for: Artist='{artist}', Title='{title}'")
 
-        self.show_status(f"🌐 Searching: {search_query}...", status_type="info")
+        self.show_status(f"🌐 Searching: {search_query}...", 600000)  # stays until the result replaces it
 
-        # Try to fetch from lyrics.ovh API (free, no key required)
+        # The request can take 10 s or more, so it runs on a background thread
+        self.fetch_lyrics_button.configure(state="disabled", text="⏳ Fetching...")
+        result = {}
+        thread = threading.Thread(target=self._request_lyrics, args=(artist, title, result),
+                                  name="SonaraLyrics", daemon=True)
+        thread.start()
+        self.after(100, self.poll_lyrics_fetch, thread, result, track_path, artist, title)
+
+    @staticmethod
+    def _request_lyrics(artist, title, result):
+        """Background thread: ask lyrics.ovh (free, no key required). No Tk calls in here"""
         try:
-            if artist:
-                url = f"https://api.lyrics.ovh/v1/{urllib.parse.quote(artist)}/{urllib.parse.quote(title)}"
-            else:
-                # If no artist, try with just title
-                url = f"https://api.lyrics.ovh/v1/{urllib.parse.quote('Unknown')}/{urllib.parse.quote(title)}"
-
+            url = f"https://api.lyrics.ovh/v1/{urllib.parse.quote(artist)}/{urllib.parse.quote(title)}"
             with urllib.request.urlopen(url, timeout=10) as response:
-                import json
-                data = json.loads(response.read().decode())
+                result["data"] = json.loads(response.read().decode())
+        except urllib.error.HTTPError as e:
+            result["error"] = e
+            try:
+                result["reason"] = json.loads(e.read().decode())["error"]  # the server's own explanation
+            except Exception:
+                result["reason"] = e.reason
+        except Exception as e:
+            result["error"] = e  # reported by poll_lyrics_fetch on the main thread
 
-                if 'lyrics' in data and data['lyrics']:
-                    lyrics_text = data['lyrics'].strip()
+    def poll_lyrics_fetch(self, thread, result, track_path, artist, title):
+        """Wait for the lyrics request without blocking the window, then save and show the lyrics"""
+        if thread.is_alive():
+            self.after(100, self.poll_lyrics_fetch, thread, result, track_path, artist, title)
+            return
 
-                    # Debug: Print original lyrics
-                    LOG.debug("=== FETCHED LYRICS ===")
-                    LOG.debug(f"Source: lyrics.ovh API")
-                    LOG.debug(f"Artist: {artist or 'Unknown'}")
-                    LOG.debug(f"Title: {title}")
-                    LOG.debug(f"Length: {len(lyrics_text)} characters")
-                    LOG.debug(f"First 300 chars:\n{lyrics_text[:300]}")
-                    LOG.debug("=" * 50)
+        self.fetch_lyrics_button.configure(state="normal", text="🌐 Fetch Lyrics")
+        try:
+            if "error" in result:
+                raise result["error"]
+            data = result["data"]
 
-                    # Ask user to verify before saving
-                    lines = lyrics_text.split('\n')
-                    preview = '\n'.join(lines[:5])  # First 5 lines
+            if 'lyrics' in data and data['lyrics']:
+                lyrics_text = data['lyrics'].strip()
 
-                    LOG.debug("Preview of fetched lyrics:")
-                    LOG.debug(preview)
-                    LOG.debug(f"... ({len(lines)} total lines)")
+                # Debug: Print original lyrics
+                LOG.debug("=== FETCHED LYRICS ===")
+                LOG.debug(f"Source: lyrics.ovh API")
+                LOG.debug(f"Artist: {artist or 'Unknown'}")
+                LOG.debug(f"Title: {title}")
+                LOG.debug(f"Length: {len(lyrics_text)} characters")
+                LOG.debug(f"First 300 chars:\n{lyrics_text[:300]}")
+                LOG.debug("=" * 50)
 
-                    # Convert plain text to LRC format (estimate timestamps)
-                    lrc_content = self.convert_text_to_lrc(lyrics_text, title, artist)
+                # Ask user to verify before saving
+                lines = lyrics_text.split('\n')
+                preview = '\n'.join(lines[:5])  # First 5 lines
 
-                    # Save to file
-                    lrc_path = os.path.join(self.lyrics_folder, f"{track_name}.lrc")
-                    with open(lrc_path, 'w', encoding='utf-8') as f:
-                        f.write(lrc_content)
+                LOG.debug("Preview of fetched lyrics:")
+                LOG.debug(preview)
+                LOG.debug(f"... ({len(lines)} total lines)")
 
-                    # Load and display the lyrics
+                # Convert plain text to LRC format (estimate timestamps)
+                lrc_content = self.convert_text_to_lrc(lyrics_text, title, artist)
+
+                # Save to file, named after the song the search was started for
+                track_name = os.path.splitext(os.path.basename(track_path))[0]
+                lrc_path = os.path.join(self.lyrics_folder, f"{track_name}.lrc")
+                with open(lrc_path, 'w', encoding='utf-8') as f:
+                    f.write(lrc_content)
+
+                # Display them, unless another track was chosen meanwhile
+                if (0 <= self.current_track_index < len(self.playlist)
+                        and self.playlist[self.current_track_index] == track_path):
                     self.load_lyrics()
 
-                    # Show success with source info
-                    self.show_status(f"✓ Lyrics fetched from lyrics.ovh: {artist or 'Unknown'} - {title}", status_type="info")
-                else:
-                    self.show_status("⚠ No lyrics found in API response", status_type="warning")
+                # Show success with source info
+                self.show_status(f"✓ Lyrics fetched from lyrics.ovh: {artist} - {title}", status_type="info")
+            else:
+                self.show_status("⚠ No lyrics found in API response", status_type="warning")
 
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 self.show_status("⚠ Lyrics not found online", status_type="warning")
             else:
-                self.show_status(f"✗ Error fetching lyrics: HTTP {e.code}", status_type="error")
+                self.show_status(f"✗ Error fetching lyrics: HTTP {e.code} from lyrics.ovh "
+                                 f"({result.get('reason')})", 8000, status_type="error")
         except urllib.error.URLError:
             self.show_status("✗ No internet connection", status_type="error")
         except Exception as e:
@@ -4164,16 +4244,6 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
             for tab_name in ("Player", "Settings", "Track information", "Tools", "About"):
                 self.main_tabview.tab(tab_name).configure(fg_color=tab_bg, bg_color=tab_bg)
 
-        # Restyle the About tab's features box - it's a plain tk.Text widget,
-        # so it won't pick up the new theme colors automatically like CTk widgets do
-        if hasattr(self, "about_features_textbox"):
-            textbox_theme = ctk.ThemeManager.theme["CTkTextbox"]
-            mode_index = 0 if ctk.get_appearance_mode() == "Light" else 1
-            self.about_features_textbox.configure(
-                bg=textbox_theme["fg_color"][mode_index],
-                fg=textbox_theme["text_color"][mode_index]
-            )
-
         # Re-apply the playlist's "now playing"/"selected" tag colors for the new mode
         self.update_playlist_display()
         for panel in (getattr(self, "extractor_panel", None), getattr(self, "converter_panel", None)):
@@ -4246,12 +4316,14 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         """Apply and save all settings"""
         LOG.info(f"Applying settings: viz={self.default_viz_var.get()}, auto_advance={self.auto_advance_var.get()}, "
                  f"autoload={self.autoload_var.get()}, appearance={self.appearance_var.get()}, "
+                 f"check_updates={self.check_updates_var.get()}, "
                  f"open_as={self.startup_window_var.get()}, shuffle={self.shuffle_var.get()}, repeat={self.repeat_var.get()}")
         # Update settings
         self.visualization_mode = viz_key(self.default_viz_var.get())
         self.viz_mode_var.set(self.default_viz_var.get())
         self.auto_advance = self.auto_advance_var.get()
         self.auto_load_playlist = self.autoload_var.get()
+        self.check_updates_on_startup = self.check_updates_var.get()
         self.appearance_mode_setting = self.appearance_var.get()
         self.startup_window_state = self.startup_window_var.get()
 
@@ -8452,6 +8524,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                 "visualization_mode": self.visualization_mode,
                 "auto_advance": self.auto_advance,
                 "auto_load_playlist": self.auto_load_playlist,
+                "check_updates_on_startup": self.check_updates_on_startup,
                 "volume": self.volume,
                 "appearance_mode": self.appearance_mode_setting,
                 "config_dir": self.config_dir,
@@ -8466,7 +8539,12 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                 "converter_format": self.converter_format,
                 "converter_quality": self.converter_quality,
                 "converter_same_folder": self.converter_same_folder,
-                "converter_recursive": self.converter_recursive
+                "converter_recursive": self.converter_recursive,
+                "downloader_output_dir": self.downloader_output_dir,
+                "downloader_mode": self.downloader_mode,
+                "downloader_video_quality": self.downloader_video_quality,
+                "downloader_audio_format": self.downloader_audio_format,
+                "downloader_audio_quality": self.downloader_audio_quality
             }
             with open(self.settings_file, 'w') as f:
                 json.dump(settings, f, indent=2)
@@ -8481,6 +8559,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         self.visualization_mode = "waveform"
         self.auto_advance = True
         self.auto_load_playlist = True
+        self.check_updates_on_startup = False
         self.volume = 0.7
         self.appearance_mode_setting = "Dark"
         self.shuffle_enabled = False
@@ -8495,6 +8574,11 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
         self.converter_quality = audio_extractor.DEFAULT_QUALITY
         self.converter_same_folder = False
         self.converter_recursive = True
+        self.downloader_output_dir = ""         # "" = the Media Downloader's own "downloads" folder
+        self.downloader_mode = media_downloader.MODE_VIDEO
+        self.downloader_video_quality = media_downloader.DEFAULT_VIDEO_QUALITY
+        self.downloader_audio_format = audio_extractor.DEFAULT_FORMAT
+        self.downloader_audio_quality = audio_extractor.DEFAULT_QUALITY
 
         try:
             # First check if settings file exists in app directory
@@ -8509,6 +8593,7 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                     self.visualization_mode = "earth"
                 self.auto_advance = settings.get("auto_advance", True)
                 self.auto_load_playlist = settings.get("auto_load_playlist", True)
+                self.check_updates_on_startup = bool(settings.get("check_updates_on_startup", False))
                 self.volume = settings.get("volume", 0.7)
                 self.appearance_mode_setting = settings.get("appearance_mode", "Dark")
                 self.shuffle_enabled = settings.get("shuffle_enabled", False)
@@ -8525,6 +8610,11 @@ Supported Formats: MP3, WAV, OGG, FLAC, AIFF, M4A, AAC, AIF
                 self.converter_quality = settings.get("converter_quality", audio_extractor.DEFAULT_QUALITY)
                 self.converter_same_folder = bool(settings.get("converter_same_folder", False))
                 self.converter_recursive = bool(settings.get("converter_recursive", True))
+                self.downloader_output_dir = settings.get("downloader_output_dir", "") or ""
+                self.downloader_mode = settings.get("downloader_mode", self.downloader_mode)
+                self.downloader_video_quality = settings.get("downloader_video_quality", self.downloader_video_quality)
+                self.downloader_audio_format = settings.get("downloader_audio_format", self.downloader_audio_format)
+                self.downloader_audio_quality = settings.get("downloader_audio_quality", self.downloader_audio_quality)
 
                 # Update config directory if specified
                 saved_config_dir = settings.get("config_dir")

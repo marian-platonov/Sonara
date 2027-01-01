@@ -32,6 +32,7 @@
 <li><a href="#performance">Visualizations are choppy</a></li>
 <li><a href="#help_not_opening">Help does not open</a></li>
 <li><a href="#extractor">Audio Extractor problems</a></li>
+<li><a href="#downloader">YouTube downloads and Media Downloader problems</a></li>
 <li><a href="#converter">Audio File Converter problems</a></li>
 <li><a href="#reset">Start again from the default settings</a></li>
 </ul>
@@ -123,13 +124,38 @@ Search the file for <b>[ERROR]</b> and <b>[WARNING]</b>. When you report a probl
 <table>
 <thead><tr><th>Problem</th><th>Cause and solution</th></tr></thead>
 <tbody>
-<tr><td><b>HTTP Error 403: Forbidden</b> or <i>unable to download video data</i> on a YouTube link</td><td>YouTube sometimes refuses a download that works a moment later. Sonara retries automatically. If it still fails, click <b>Retry failed</b> after a minute, and update yt-dlp: <b>pip install -U yt-dlp yt-dlp-ejs</b>.</td></tr>
+<tr><td><b>HTTP Error 403: Forbidden</b> or <i>unable to download video data</i> on a YouTube link</td><td>YouTube sometimes refuses a download that works a moment later. Sonara tries up to five times. If it still fails, click <b>Retry failed</b> after a minute, and update yt-dlp: <b>pip install -U yt-dlp yt-dlp-ejs</b>.</td></tr>
 <tr><td>A note that no JavaScript runtime was found</td><td>Install <a href="https://nodejs.org/" style="color:#4a9eff;text-decoration:none;" target="_blank" rel="noopener noreferrer">Node.js</a> and restart Sonara. Without it some YouTube formats are unavailable.</td></tr>
 <tr><td>A link that used to work no longer does</td><td>Web sites change often. Update yt-dlp: <b>pip install -U yt-dlp yt-dlp-ejs</b> and restart Sonara.</td></tr>
 <tr><td><i>Sign in to confirm you are not a bot</i>, a private or age-restricted video</td><td>The video needs a signed-in account and cannot be downloaded by Sonara.</td></tr>
 <tr><td>A local file has the status <b>Error</b></td><td>Open <b>Details</b>. The file may be damaged, have no audio track, or use a format PyAV cannot read.</td></tr>
 <tr><td>I cannot find the file after <b>Done</b></td><td>Use <b>Open folder</b> or the right-click menu <b>Show in folder</b>. The folder is the one set in <a href='settings.html#file_locations'>Settings</a>, not the converter folder.</td></tr>
 <tr><td>Items stay in <b>Queued</b></td><td>Click <b>Extract audio</b> - adding items only fills the list.</td></tr>
+</tbody>
+</table>
+
+
+<h4 id="downloader">YouTube downloads and Media Downloader problems</h4>
+<b>Symptom:</b> A YouTube download is slow to start, or ends in <b>Error</b>. Click <b>Details</b> on the row and you see messages such as:
+<ul>
+<li><i>The download was refused (unable to download video data: HTTP Error 403: Forbidden). Trying again (2/5)...</i></li>
+</ul>
+<b>What it means:</b> YouTube sometimes refuses a download and accepts the same link a moment later. Sonara tries up to five times, waiting longer each time. If the row ends as <b>Done</b>, the file was saved and there is nothing to fix.<br>
+<b>If it still fails:</b>
+<ol>
+<li>Wait a minute and click <b>Retry failed</b>.</li>
+<li>Check that <a href="https://nodejs.org/" style="color:#4a9eff;text-decoration:none;" target="_blank" rel="noopener noreferrer">Node.js</a> is installed, then restart Sonara.</li>
+<li>Update yt-dlp: <b>pip install -U yt-dlp yt-dlp-ejs</b> and restart Sonara. If you use <b>Sonara.exe</b>, yt-dlp is built into it, so you need a newer version of Sonara.</li>
+</ol>
+<table>
+<thead><tr><th>Problem</th><th>Cause and solution</th></tr></thead>
+<tbody>
+<tr><td><i>Sign in to confirm you are not a bot</i>, a private or age-restricted video</td><td>The video needs a signed-in account and cannot be downloaded by Sonara.</td></tr>
+<tr><td>A note that no JavaScript runtime was found, or only low qualities are saved</td><td>Install Node.js and restart Sonara. Without it some YouTube formats are unavailable.</td></tr>
+<tr><td>The video is saved in a lower quality than the one you chose</td><td>The chosen <b>Video quality</b> is an upper limit. The video may not exist in a higher quality.</td></tr>
+<tr><td><i>This is a live stream</i></td><td>A live stream cannot be saved while it is on air. Try again after it ends.</td></tr>
+<tr><td><i>This link has no video, only sound</i></td><td>Choose <b>Music (audio only)</b> under <b>Save as</b>.</td></tr>
+<tr><td>The saved video plays without sound</td><td>Check the Windows output device and the volume mixer, then restart Sonara (see <a href="#no_sound">No sound</a>). Also open <b>Details</b>: it says if the site offers the video without sound.</td></tr>
 </tbody>
 </table>
 

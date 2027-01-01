@@ -46,6 +46,7 @@
           <ul>
             <li><a href="audio_extractor.html">Audio Extractor</a></li>
             <li><a href="audio_converter.html">Audio File Converter</a></li>
+            <li><a href="media_downloader.html">Media Downloader</a></li>
           </ul>
         </li>
         <li><a href="troubleshooting.html">Troubleshooting  <i class="arrow down"></i></a>
@@ -59,6 +60,7 @@
             <li><a href="troubleshooting.html#performance">Visualizations are choppy</a></li>
             <li><a href="troubleshooting.html#help_not_opening">Help does not open</a></li>
             <li><a href="troubleshooting.html#extractor">Audio Extractor problems</a></li>
+            <li><a href="troubleshooting.html#downloader">YouTube and Media Downloader problems</a></li>
             <li><a href="troubleshooting.html#converter">Audio File Converter problems</a></li>
             <li><a href="troubleshooting.html#reset">Default settings</a></li>
           </ul>
@@ -73,7 +75,7 @@
     header.innerHTML = navHTML;
 
     // Set nav-active on the top-level link of the current page.
-    // The two tools are sub-pages of the Tools menu.
+    // The tools are sub-pages of the Tools menu.
     var currentPage = window.location.pathname.split('/').pop() || 'home.html';
     var topLevel = {
         'home.html': 'home.html',
@@ -83,6 +85,7 @@
         'settings.html': 'settings.html',
         'audio_extractor.html': 'home.html#tools',
         'audio_converter.html': 'home.html#tools',
+        'media_downloader.html': 'home.html#tools',
         'troubleshooting.html': 'troubleshooting.html'
     };
     var activeHref = topLevel[currentPage] || 'home.html';

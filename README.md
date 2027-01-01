@@ -1,6 +1,6 @@
 # Sonara
 
-A Windows desktop music player with **10 live audio visualizations** that move with the song you are playing, plus two built-in tools: an **Audio Extractor** (save the audio of video files or web links such as YouTube) and an **Audio File Converter**. Built with Python, CustomTkinter and Pygame.
+A Windows desktop music and video player with **10 live audio visualizations** that move with the song you are playing, plus three built-in tools: an **Audio Extractor** (save the audio of video files or web links such as YouTube), an **Audio File Converter** and a **Media Downloader** (save videos or music from web links to play without internet). Built with Python, CustomTkinter and Pygame.
 
 ![Sonara player with the Solar system visualization](documentation/images/player.png)
 
@@ -12,8 +12,16 @@ A standalone Windows desktop tool with no Python installation required - just ex
 
 To play a song straight from Windows, right-click an audio file, choose **Open with** and pick `Sonara.exe` (the first time: **Choose another app**, **More apps**, **Look for another app on this PC**). The song is added to the playlist and plays right away.
 
-**Download v1.0:** [Sonara](https://drive.google.com/file/d/1X8UcW6-8uufjcF4EqA2rBmfYVPOteX86/view?usp=sharing)
-**Download v1.1:** [Sonara](https://drive.google.com/file/d/1SfNDMu77Y9o2ogYYASegCs7jOkMu3iog/view?usp=sharing)
+### Download
+
+Get Sonara from the [release notes of the latest version](https://github.com/marian-platonov/Sonara/releases/latest):
+
+1. Open the [latest release](https://github.com/marian-platonov/Sonara/releases/latest). Earlier versions are on the [Releases page](https://github.com/marian-platonov/Sonara/releases).
+2. Under **Assets**, download `Sonara_vX.Y.zip`. The **Source code** files listed there are not the app.
+3. Extract the ZIP into a folder of your choice and run `Sonara.exe`.
+
+From version 1.1, **Check for updates** on the About tab tells you when a newer version is published and downloads it for you.
+
 ---
 
 ## Features
@@ -40,9 +48,12 @@ The Solar system has a turning, fiery Sun with rays and solar flares, planets th
 ### Tools
 - **Audio Extractor** - saves the audio of video files, audio files or web links (yt-dlp) as MP3, M4A (AAC), OGG (Vorbis), OPUS, FLAC or WAV, with a status table and a details window for every item
 - **Audio File Converter** - converts audio files, or a whole folder, from one format to another, saving the results in a folder of your choice or next to the originals
+- **Media Downloader** - saves videos or music from web links (YouTube, other video platforms, web pages with a video and direct file links) to a folder of your choice, so you can play them without internet
 
 ### Help
 The round **?** button (or **Alt+I**) opens the local documentation on the page that matches the current tab. The documentation covers every feature and has a troubleshooting page.
+
+The **About** tab has **Check for updates**. Sonara can also check by itself when it starts: switch on **Check for updates on startup** in Settings (off by default).
 
 ### Keyboard shortcuts
 The same list is shown at the bottom of the **Settings** tab.
@@ -142,13 +153,13 @@ Or run `python launcher.py`, which checks the required libraries, offers to inst
 | scipy | Hilbert transform for the Amplitude visualization (optional, a simpler method is used without it) |
 | mutagen | Track length, sample rate and tags |
 | av (PyAV) | Playing M4A / AAC and converting audio |
-| yt-dlp, yt-dlp-ejs | Downloading audio from web links (Node.js is recommended for YouTube) |
+| yt-dlp, yt-dlp-ejs | Downloading audio and video from web links (Node.js is recommended for YouTube) |
 
 ---
 
 ## Documentation
 
-Open `documentation/home.html` in a browser, or click the **?** button in the app. Pages: Home, Release Notes, Player, Visualizations, Settings, Audio Extractor, Audio File Converter and Troubleshooting.
+Open `documentation/home.html` in a browser, or click the **?** button in the app. Pages: Home, Release Notes, Player, Visualizations, Settings, Audio Extractor, Audio File Converter, Media Downloader and Troubleshooting.
 
 Sonara keeps its settings, playlist, logs, lyrics and extracted / converted files in its own folder (see [Troubleshooting](documentation/troubleshooting.html) for the log location). None of this is part of the repository.
 
@@ -160,6 +171,8 @@ Sonara keeps its settings, playlist, logs, lyrics and extracted / converted file
 music_player.py      Main application (player, visualizations, settings, Open with, help)
 audio_extractor.py   Audio Extractor tool
 audio_converter.py   Audio File Converter tool
+media_downloader.py  Media Downloader tool
+update_checker.py    Check for updates (About tab)
 launcher.py          Checks the dependencies, then starts the player
 requirements.txt     Python dependencies
 images/              Icons used by the program
@@ -191,6 +204,9 @@ flowchart TB
     viz["10 visualizations<br/>numpy, scipy, Pillow"]
     extractor["audio_extractor.py<br/>yt-dlp, PyAV"]
     converter["audio_converter.py<br/>PyAV"]
+    downloader["media_downloader.py<br/>yt-dlp, PyAV"]
+    updates["update_checker.py<br/>Check for updates"]
+    releases[("GitHub releases")]
     docs["documentation/<br/>local HTML help"]
     music[("Audio and video files")]
     data[("settings.json, playlist.json<br/>logs, lyrics")]
@@ -203,8 +219,9 @@ flowchart TB
     player --> engine & viz & video
     engine --> music
     video --> music
-    tools --> extractor & converter
-    extractor & converter --> out
+    tools --> extractor & converter & downloader
+    extractor & converter & downloader --> out
+    about --> updates --> releases
     player & settings --> data
     window -. "Help button, Alt+I" .-> docs
 ```
