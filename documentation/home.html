@@ -54,6 +54,19 @@ Or run <b>launcher.py</b>, which checks that customtkinter, pygame, numpy, av an
 </table>
 
 
+<h4 id="license">License agreement</h4>
+The first time you start Sonara it shows its license. Click <b>I Accept</b> to use Sonara. If you click <b>I Decline</b> or close the window, Sonara closes and asks again the next time. Your acceptance is remembered in <b>settings\license_acceptance.ini</b> in Sonara's folder, so you are asked only once.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/license.png' width="480" alt="License agreement window" class="responsive">
+</label>
+</div>
+<i>The license agreement shown on the first start</i>
+</center>
+
+
 <h4 id="window_tour">A tour of the window</h4>
 Sonara has five tabs. The round <b>?</b> <b>Help</b> button at the top right, just under the tab bar, is always visible.
 <center>
@@ -146,6 +159,7 @@ Everything Sonara writes is kept in its own folder (the folder that holds <b>mus
 <tbody>
 <tr><td>settings.json</td><td>Your settings (theme, visualization, folders, tool choices ...)</td></tr>
 <tr><td>playlist.json</td><td>The saved playlist</td></tr>
+<tr><td>settings\</td><td>license_acceptance.ini: that you accepted the <a href="#license">license</a></td></tr>
 <tr><td>logs\</td><td>One log file per month, e.g. 2026-12_music_player.log (see <a href='troubleshooting.html#logs'>Troubleshooting</a>)</td></tr>
 <tr><td>lyrics\</td><td>Lyrics, one <b>.lrc</b> file per track</td></tr>
 <tr><td>downloads\</td><td>Default folder of the Audio Extractor</td></tr>

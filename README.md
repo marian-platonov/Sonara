@@ -18,7 +18,7 @@ Get Sonara from the [release notes of the latest version](https://github.com/mar
 
 1. Open the [latest release](https://github.com/marian-platonov/Sonara/releases/latest). Earlier versions are on the [Releases page](https://github.com/marian-platonov/Sonara/releases).
 2. Under **Assets**, download `Sonara_vX.Y.zip`. The **Source code** files listed there are not the app.
-3. Extract the ZIP into a folder of your choice and run `Sonara.exe`.
+3. Extract the ZIP into a folder of your choice and run `Sonara.exe`. The first time, Sonara asks you to accept its [license](LICENSE).
 
 From version 1.1, **Check for updates** on the About tab tells you when a newer version is published and downloads it for you.
 
@@ -28,6 +28,7 @@ From version 1.1, **Check for updates** on the About tab tells you when a newer 
 
 ### Player
 - Play, pause, stop, previous, next, shuffle, repeat, volume and a seekable progress bar
+- **Playback speed** from 0.25x to 3x for music and video, without changing the pitch (also in Full Screen)
 - MP3, WAV, OGG, FLAC, AIFF, M4A and AAC (M4A / AAC are decoded with PyAV)
 - **Video files** (MP4, MKV, AVI, MOV, WebM, WMV and more): add them to the playlist and watch them in the player, with Full Screen, seeking and all the usual controls (decoded with PyAV)
 - **Copy image to clipboard** and **Save Image As...** in the right-click menu of the video / visualization (also in Full Screen): pause a video and take a still of the exact frame, as PNG, JPEG or BMP, or paste it into another program
@@ -66,7 +67,7 @@ The same list is shown at the bottom of the **Settings** tab.
 | Double-click | Play the song | Playlist |
 | Ctrl+Click / Shift+Click | Add a song to the selection / select a range | Playlist |
 | Ctrl+A | Select all songs | Player tab, except in a text box (there it selects the text) |
-| Esc | Deselect the selected songs | Player tab, except while typing in a text box |
+| Esc | Close the Playback speed panel if it is open, otherwise deselect the selected songs | Player tab, except while typing in a text box |
 | Delete | Remove the selected songs from the playlist | Player tab, except while typing in a text box |
 | Alt+R (or Alt+r) / Menu key | Open the playlist right-click menu | Playlist |
 | Double-click / Right-click | Open Full Screen / show a menu: Full Screen, Enlarge, Restore original size, Copy image to clipboard, Save Image As... | Visualization or video area |
@@ -173,6 +174,8 @@ audio_extractor.py   Audio Extractor tool
 audio_converter.py   Audio File Converter tool
 media_downloader.py  Media Downloader tool
 update_checker.py    Check for updates (About tab)
+license_agreement.py License agreement shown on the first start
+playback_speed.py    Playback speed: the sound at another tempo, and its panel
 launcher.py          Checks the dependencies, then starts the player
 requirements.txt     Python dependencies
 images/              Icons used by the program
@@ -189,6 +192,8 @@ flowchart TB
     explorer["Windows Explorer<br/>Open with Sonara.exe"]
     single["Single instance check<br/>one window, later songs are handed over"]
     launcher["launcher.py<br/>optional start-up check"]
+    license{"license_agreement.py<br/>license accepted?"}
+    closed(["Sonara closes"])
 
     subgraph app ["music_player.py - the Sonara application"]
         window["Main window<br/>CustomTkinter"]
@@ -202,6 +207,7 @@ flowchart TB
     engine["Sound playback<br/>pygame-ce, PyAV"]
     video["Video pictures<br/>PyAV, Pillow"]
     viz["10 visualizations<br/>numpy, scipy, Pillow"]
+    speed["playback_speed.py<br/>Playback speed"]
     extractor["audio_extractor.py<br/>yt-dlp, PyAV"]
     converter["audio_converter.py<br/>PyAV"]
     downloader["media_downloader.py<br/>yt-dlp, PyAV"]
@@ -209,14 +215,18 @@ flowchart TB
     releases[("GitHub releases")]
     docs["documentation/<br/>local HTML help"]
     music[("Audio and video files")]
-    data[("settings.json, playlist.json<br/>logs, lyrics")]
+    data[("settings.json, playlist.json<br/>license acceptance, logs, lyrics")]
     out[("downloads/, converted/")]
 
     user --> window
-    explorer --> single --> window
-    launcher --> window
+    explorer --> single --> license
+    launcher --> license
+    license -- "yes, or accepted now" --> window
+    license -- "declined" --> closed
+    license --> data
     window --> player & settings & info & tools & about
     player --> engine & viz & video
+    player --> speed --> engine
     engine --> music
     video --> music
     tools --> extractor & converter & downloader

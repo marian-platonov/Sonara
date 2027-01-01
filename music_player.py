@@ -45,6 +45,8 @@ import audio_extractor
 import audio_converter
 import media_downloader
 import update_checker
+import license_agreement
+import playback_speed
 import webbrowser
 import subprocess
 import socket
@@ -81,6 +83,8 @@ DECODED_EXTENSIONS = ('.m4a', '.aac') + VIDEO_EXTENSIONS
 INVALID_FILENAME_CHARS = '<>:"/\\|?*'
 RESERVED_FILENAMES = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 DECODED_CACHE_DIRECTORY = os.path.join(tempfile.gettempdir(), "Sonara_decoded")
+# Copies of a track's sound at another playback speed
+SPEED_CACHE_DIRECTORY = os.path.join(tempfile.gettempdir(), "Sonara_speed")
 AUDIO_FILETYPES_PATTERN = " ".join(f"*{ext}" for ext in AUDIO_EXTENSIONS)
 VIDEO_FILETYPES_PATTERN = " ".join(f"*{ext}" for ext in VIDEO_EXTENSIONS)
 MEDIA_FILETYPES_PATTERN = AUDIO_FILETYPES_PATTERN + " " + VIDEO_FILETYPES_PATTERN
@@ -181,6 +185,7 @@ class TrackLoad:
         self.play_path = play_path             # the file to play; None until a track that needs decoding is decoded
         self.starting = play_path is None      # True while the sound is still waiting for the decoding
         self.automatic = False                 # started because the previous track ended
+        self.speed = 1.0                       # the playback speed to prepare the sound for
         self.progress = 0.0                    # how much is decoded, 0..1
         self.waveform = None                   # results of the analysis
         self.waveform_rate = 44100
@@ -218,6 +223,7 @@ class VideoPlayer:
         self.duration = 0.0
         self.ended = False
         self.error = None
+        self.speed = 1.0                  # playback speed
         self._seek = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -280,6 +286,7 @@ class VideoPlayer:
                         continue
                     last_time = skip_until
                     interrupted = False
+                    shown = -1e9
                     for frame in container.decode(stream):
                         if self._stop.is_set() or self._seek is not None:
                             interrupted = True
@@ -288,6 +295,9 @@ class VideoPlayer:
                         last_time = t
                         if t < skip_until:
                             continue
+                        if self.speed > 1.0 and t - shown < self.speed / 40:
+                            continue                # faster playback: about 40 pictures a second are enough
+                        shown = t
                         width, height = self._fit()
                         picture = Image.fromarray(frame.reformat(width=width, height=height, format="rgb24").to_ndarray())
                         while not self._stop.is_set() and self._seek is None:
@@ -1536,6 +1546,12 @@ class MusicPlayer(ctk.CTk):
         self._video_tick_job = None
         self._video_sized = False
         self.play_offset = 0.0          # where in the track the mixer's clock starts (after a seek)
+        # Playback speed: what was chosen (kept from song to song, Normal when Sonara starts) and what the
+        # sound in the mixer has now; they differ while the sound for the chosen speed is being prepared
+        self.wanted_speed = 1.0
+        self.play_speed = 1.0
+        self._speed_job = None
+        self.speed_panel = None
         self.viz_expanded = False       # the visualization / video area is enlarged inside the window
         self.fs_controls = None         # the control bar of the full-screen window (None when not full screen)
 
@@ -1611,6 +1627,7 @@ class MusicPlayer(ctk.CTk):
         # Alt+I or Alt+i opens the documentation (plain I is left alone, so it never clashes with typing or the browser)
         self.bind_all("<Alt-i>", self.on_help_shortcut)
         self.bind_all("<Alt-I>", self.on_help_shortcut)
+        self.bind_all("<Button-1>", self.close_speed_panel_on_click, add="+")
 
         # Trace window lifecycle: closing, and minimize / maximize / restore
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
@@ -1650,11 +1667,13 @@ class MusicPlayer(ctk.CTk):
         try:
             self.update_row.stop()
             self.cancel_track_load()
+            self.cancel_speed_job()
             self.wait_for_track_loads(timeout=5.0)  # a decode in progress is writing into the cache
             self.stop_video()
             pygame.mixer.music.stop()
             pygame.mixer.music.unload()  # release the decoded WAV so it can be deleted
             shutil.rmtree(DECODED_CACHE_DIRECTORY, ignore_errors=True)
+            shutil.rmtree(SPEED_CACHE_DIRECTORY, ignore_errors=True)
         except Exception:
             LOG.debug("Could not clean the decoded-audio cache", exc_info=True)
         if SINGLE_INSTANCE:
@@ -2192,7 +2211,7 @@ class MusicPlayer(ctk.CTk):
     def media_position(self):
         """Where playback is in the current track, in seconds (the mixer's clock; it stands still while paused)"""
         ms = pygame.mixer.music.get_pos()
-        return self.play_offset + (ms / 1000.0 if ms >= 0 else 0.0)
+        return self.play_offset + (ms / 1000.0 if ms >= 0 else 0.0) * self.play_speed
 
     def main_viz_canvas(self):
         """The visualization canvas in the player window (not the full-screen one)"""
@@ -2204,6 +2223,7 @@ class MusicPlayer(ctk.CTk):
         if not path.lower().endswith(VIDEO_EXTENSIONS):
             return
         player = VideoPlayer(path)
+        player.speed = self.play_speed
         canvas = self.viz_canvas
         player.target = (max(canvas.winfo_width(), 2), max(canvas.winfo_height(), 2))
         player.start(position)
@@ -2558,6 +2578,12 @@ class MusicPlayer(ctk.CTk):
             font=ctk.CTkFont(size=12, weight="bold")
         )
         self.volume_wrap.add(self.volume_value_label, padx=5)
+
+        self.speed_button = ctk.CTkButton(
+            self.volume_frame, text="Playback speed: Normal", width=190, height=28,
+            command=lambda: self.toggle_speed_panel(self, self.speed_button))
+        self.volume_wrap.add(self.speed_button, padx=15)
+        CreateToolTip(self.speed_button, "Playback speed: play slower or faster, without changing the pitch")
 
         # Visualization mode selector
         self.viz_mode_wrap = WrapFrame(self.controls_frame, on_change=lambda: self.schedule_playlist_fit())
@@ -3340,6 +3366,7 @@ class MusicPlayer(ctk.CTk):
     ABOUT_CARDS = (  # (icon in the images folder, title, text lines, chips)
         ("play.png", "Playback",
          ("Play, pause, stop, previous, next, shuffle, repeat and volume",
+          "Playback speed from 0.25x to 3x, without changing the pitch",
           "Click or drag the progress bar to jump anywhere in a song",
           "Video files play in the player, with Full Screen",
           "Open songs from Windows with Open with Sonara.exe"), ()),
@@ -4060,7 +4087,10 @@ class MusicPlayer(ctk.CTk):
         self.update_playlist_display()
 
     def on_escape_key(self, event):
-        """Esc: deselect the selected songs"""
+        """Esc: close the speed panel, else deselect the selected songs"""
+        if self.speed_panel is not None:
+            self.close_speed_panel()
+            return "break"
         if not self.player_keys_active(event):  # other tabs, or Esc while typing in a text field
             return
         if self.selected_tracks or self.selected_track_index >= 0:
@@ -4818,12 +4848,15 @@ class MusicPlayer(ctk.CTk):
         # So is one that is still being decoded or analysed in the background: stop that, and redo it afterwards
         load = self._load
         interrupted = load is not None and load.track == old_path
+        self.cancel_speed_job()
         was_preparing = interrupted and load.starting
         if interrupted:
             self.cancel_track_load()
         self.wait_for_track_loads()
 
         def restart_load(path):
+            if self.is_playing:
+                self.change_speed_of_current()      # if the rename interrupted that
             if was_preparing:
                 self.load_and_play()
             elif interrupted and self.is_playing:
@@ -4839,22 +4872,18 @@ class MusicPlayer(ctk.CTk):
                 if self.is_paused and self.track_length > 0:
                     position = float(self.progress_slider.get()) / 100 * self.track_length
                 else:
-                    position = max(0.0, time.time() - self.track_start_time)
+                    position = max(0.0, self.play_position())
                 resume = (position, self.is_paused)
             pygame.mixer.music.unload()
 
         def reload_at(path):
             """Load `path` again at the saved position; returns the error, if any"""
-            position, was_paused = resume
+            position = resume[0]
             try:
-                play_path = self.playable_path(path)
-                pygame.mixer.music.load(play_path)
-                pygame.mixer.music.play(start=position)
-                self.current_play_path = play_path
-                self.track_start_time = time.time() - position
-                self.play_offset = position
-                if was_paused:
-                    pygame.mixer.music.pause()
+                self.current_play_path = self.playable_path(path)
+                if not os.path.exists(self.speed_file(self.current_play_path)):
+                    self.play_speed = 1.0
+                self.play_from(position)
                 return None
             except Exception as e:
                 LOG.error("Could not resume playback after the rename", exc_info=True)
@@ -4975,10 +5004,11 @@ class MusicPlayer(ctk.CTk):
         if self._load is not None and self._load.starting and self._load.track == track:
             return  # already being prepared (the same song was asked for twice)
         self.cancel_track_load()
+        self.cancel_speed_job()
         self.stop_video()
         try:
             play_path = self.ready_path(track)
-            if play_path is None:
+            if play_path is None or not self.speed_ready(play_path):
                 self.prepare_track(track)  # M4A / AAC / video sound: decoded first, then it starts
             else:
                 self.start_playback(track, play_path)
@@ -4993,7 +5023,8 @@ class MusicPlayer(ctk.CTk):
 
     def start_playback(self, track, play_path):
         """Start the sound (and picture) of `track` from `play_path`, a file pygame can open. Quick for any size."""
-        pygame.mixer.music.load(play_path)
+        self.play_speed = self.wanted_speed if self.speed_ready(play_path) else 1.0
+        pygame.mixer.music.load(self.speed_file(play_path))
         pygame.mixer.music.play()
         self.current_play_path = play_path
         self.play_offset = 0.0
@@ -5005,7 +5036,7 @@ class MusicPlayer(ctk.CTk):
             self.play_button.configure(image=self.pause_image)
         elif not self.play_image:
             self.play_button.configure(text="⏸")
-        self.track_start_time = time.time()
+        self.set_clock(0.0)
 
         # Update track info
         filename = os.path.basename(track)
@@ -5026,6 +5057,8 @@ class MusicPlayer(ctk.CTk):
         LOG.info(f"Now playing: {filename} | length {self.format_time(self.track_length)} | "
                  f"{self.describe_sample_rate(track)}")
         self.show_status(f"▶ Now playing: {filename}")
+        if self.play_speed != self.wanted_speed:
+            self.change_speed_of_current()
 
     def prepare_track(self, track):
         """Show that `track` is being decoded and start doing it; playback begins when that is done"""
@@ -5062,6 +5095,7 @@ class MusicPlayer(ctk.CTk):
 
         load = TrackLoad(track, play_path)
         load.automatic = self._auto_advancing
+        load.speed = self.wanted_speed
         load.thread = threading.Thread(target=self._run_track_load, args=(load,), name="SonaraLoad", daemon=True)
         self._load = load
         self._load_threads = [t for t in self._load_threads if t.is_alive()] + [load.thread]
@@ -5074,7 +5108,13 @@ class MusicPlayer(ctk.CTk):
             with self._load_lock:
                 load.check()
                 if load.play_path is None:
-                    load.play_path = self.playable_path(load.track, load=load)
+                    source = self.playable_path(load.track, load=load)
+                    if load.speed != 1.0:
+                        try:
+                            self.make_speed_file(source, load.speed, load)
+                        except Exception:       # it plays at normal speed, and the window tries once more
+                            LOG.error(f"Could not prepare {load.speed:g}x for {load.track}", exc_info=True)
+                    load.play_path = source     # set last: this tells the window it can start
                 load.check()
                 started = time.perf_counter()
                 load.waveform, load.waveform_rate, load.analysis = self.extract_waveform_data(load.play_path, load)
@@ -5414,7 +5454,7 @@ class MusicPlayer(ctk.CTk):
         if not self.is_playing or self.is_paused or (self.viz_spec is None and self._load is not None):
             target, vol = np.full(bands, idle, np.float32), 0.0
         elif self.viz_spec is not None and self.track_length > 0:
-            pos = (time.time() - self.track_start_time) * self.viz_spec_fps
+            pos = self.play_position() * self.viz_spec_fps
             i = int(min(max(pos, 0.0), len(self.viz_spec) - 1))
             row, vol = self.viz_spec[i], float(self.viz_vol[i])
             if bands == len(row):
@@ -5625,7 +5665,7 @@ class MusicPlayer(ctk.CTk):
             self.viz_running = True
 
             # The time spent paused doesn't count: restart the elapsed-time clock from where the sound stopped
-            self.track_start_time = time.time() - self.media_position()
+            self.set_clock(self.media_position())
 
             self.show_status("▶ Resumed", status_type="info")
         else:
@@ -5644,6 +5684,7 @@ class MusicPlayer(ctk.CTk):
     def stop(self):
         LOG.info("Stop pressed")
         self.cancel_track_load()
+        self.cancel_speed_job()
         pygame.mixer.music.stop()
         self.stop_video()
         self.is_playing = False
@@ -5789,14 +5830,9 @@ class MusicPlayer(ctk.CTk):
         track = self.playlist[self.current_track_index]
         pygame.mixer.music.stop()               # Reload and play from the new position
         try:
-            pygame.mixer.music.load(self.current_play_path or self.playable_path(track))
-            pygame.mixer.music.play(start=position)
-            self.track_start_time = time.time() - position
-            self.play_offset = position
+            self.current_play_path = self.current_play_path or self.playable_path(track)
+            self.play_from(position)
             self.seek_video(position)
-
-            if self.is_paused:
-                pygame.mixer.music.pause()
 
             # The progress loop is idle while paused, so show the new position right away
             self.progress_slider.set(position / self.track_length * 100)
@@ -5811,6 +5847,183 @@ class MusicPlayer(ctk.CTk):
         """Jump forward (positive) or back (negative) from where the sound is now"""
         if self.is_playing and self.track_length > 0:
             self.seek_to(self.media_position() + seconds)
+
+    # ---------------------------------------------------------------- Playback speed
+    def play_position(self):
+        """Seconds of the track reached by now, going by the clock (see set_clock)"""
+        return (time.time() - self.track_start_time) * self.play_speed
+
+    def set_clock(self, position):
+        """The track is at `position` seconds now"""
+        self.track_start_time = time.time() - position / self.play_speed
+
+    def speed_file(self, source, speed=None):
+        """The file the mixer plays for `source` at `speed` (by default the speed in use)"""
+        speed = self.play_speed if speed is None else speed
+        return source if speed == 1.0 else playback_speed.stretched_path(SPEED_CACHE_DIRECTORY, source, speed)
+
+    def speed_ready(self, source):
+        return self.wanted_speed == 1.0 or os.path.exists(self.speed_file(source, self.wanted_speed))
+
+    def make_speed_file(self, source, speed, job):
+        """Background thread: write the copy of `source` at `speed`, unless it is there already"""
+        target = self.speed_file(source, speed)
+        if os.path.exists(target):
+            return
+        started = time.perf_counter()
+        job.progress = 0.0
+        playback_speed.stretch(source, target, speed, job.check, lambda done: setattr(job, "progress", done))
+        LOG.info(f"Prepared {speed:g}x in {time.perf_counter() - started:.2f} s "
+                 f"({os.path.getsize(target) / 1048576:.1f} MB)")
+        try:        # keep only the newest few: they are large
+            files = sorted((os.path.join(SPEED_CACHE_DIRECTORY, f) for f in os.listdir(SPEED_CACHE_DIRECTORY)
+                            if f.endswith(".wav")), key=os.path.getmtime, reverse=True)
+            for stale in files[4:]:
+                os.remove(stale)
+        except OSError:
+            pass        # e.g. the one the mixer has open
+
+    def play_from(self, position):
+        """Load the current track at the speed in use and play it from `position` seconds (paused stays paused)"""
+        pygame.mixer.music.load(self.speed_file(self.current_play_path))
+        pygame.mixer.music.play(start=position / self.play_speed)
+        self.set_clock(position)
+        self.play_offset = position
+        if self.is_paused:
+            pygame.mixer.music.pause()
+
+    def set_speed(self, speed):
+        """Play at `speed` from now on (1.0 is normal)"""
+        speed = playback_speed.clamp(speed)
+        if speed == self.wanted_speed:
+            return
+        if not AV_AVAILABLE:
+            self.show_status("✗ Playback speed needs the 'av' package - run: pip install av", 5000, "error")
+            self.show_speed()
+            return
+        LOG.info(f"Playback speed -> {speed:g}x")
+        self.wanted_speed = speed
+        self.show_speed()
+        self.cancel_speed_job()
+        if self._load is not None and self._load.starting:
+            self.cancel_track_load()                # still being prepared: start over for this speed
+            self.load_and_play()
+        elif self.is_playing:                       # playing or paused
+            self.change_speed_of_current()
+        else:
+            self.show_status(f"✓ Playback speed: {playback_speed.label(speed)}")
+
+    def change_speed_of_current(self):
+        """Bring the track in the mixer to the chosen speed; it keeps playing while the sound is being prepared"""
+        speed, source = self.wanted_speed, self.current_play_path
+        if speed == self.play_speed or not source:
+            return
+        self.cancel_speed_job()
+        if speed == 1.0 or os.path.exists(self.speed_file(source, speed)):
+            self.switch_speed(speed)
+            return
+        job = TrackLoad(source, source)
+        job.speed = speed
+        job.thread = threading.Thread(target=self._run_speed_job, args=(job,), name="SonaraSpeed", daemon=True)
+        self._speed_job = job
+        self._load_threads.append(job.thread)       # so a rename or closing waits until the file is let go
+        job.thread.start()
+        self.poll_speed_job(job)
+
+    def _run_speed_job(self, job):
+        """Background thread: no Tk calls in here"""
+        try:
+            self.make_speed_file(job.play_path, job.speed, job)
+        except LoadCancelled:
+            LOG.debug(f"Stopped preparing {job.speed:g}x")
+        except Exception as e:
+            job.error = e
+            LOG.error(f"Could not prepare {job.speed:g}x for {job.play_path}", exc_info=True)
+
+    def poll_speed_job(self, job):
+        if job is not self._speed_job:
+            return
+        if job.thread.is_alive():
+            message = f"⏳ Preparing {job.speed:g}x... {int(job.progress * 100)}%"
+            if self.status_bar.cget("text") != message:
+                self.status_bar.configure(text=message)
+            self.after(100, self.poll_speed_job, job)
+            return
+        self._speed_job = None
+        if job.error is not None:
+            self.wanted_speed = self.play_speed
+            self.show_speed()
+            self.show_status(f"✗ Could not change the speed: {job.error}", 5000, "error")
+        elif self.is_playing and job.play_path == self.current_play_path:
+            self.switch_speed(job.speed)
+
+    def switch_speed(self, speed):
+        """Go on from the same place with the sound at `speed` (its file exists)"""
+        position = min(self.media_position(), max(self.track_length - 0.5, 0.0))   # read before the speed changes
+        pygame.mixer.music.stop()
+        try:
+            self.play_speed = speed
+            self.play_from(position)
+            self.show_status(f"✓ Playback speed: {playback_speed.label(speed)}")
+        except Exception as e:
+            LOG.error(f"Could not play at {speed:g}x", exc_info=True)
+            self.play_speed = self.wanted_speed = 1.0
+            self.show_speed()
+            self.play_from(position)
+            self.show_status(f"✗ Could not change the speed: {e}", 5000, "error")
+        if self.video_player is not None:
+            self.video_player.speed = self.play_speed
+
+    def cancel_speed_job(self):
+        job, self._speed_job = self._speed_job, None
+        if job is not None:
+            job.cancel()
+
+    def show_speed(self):
+        """Write the chosen speed on the buttons and the panel"""
+        self.speed_button.configure(text=f"Playback speed: {playback_speed.label(self.wanted_speed)}")
+        fs = getattr(self, "fs_controls", None)
+        if fs is not None:
+            fs["speed"].configure(text=f"{self.wanted_speed:g}x")
+        if self.speed_panel is not None:
+            self.speed_panel.set_value(self.wanted_speed)
+
+    def toggle_speed_panel(self, window, button):
+        """Open the speed panel above `button` in `window`, or close it"""
+        if self.speed_panel is not None:
+            opened_by = self.speed_panel.button
+            self.close_speed_panel()
+            if opened_by is button:
+                return
+        panel = playback_speed.SpeedPanel(window, self.wanted_speed, self.set_speed, self.close_speed_panel)
+        panel.button = button
+        window.update_idletasks()
+        width, height = panel.winfo_reqwidth(), panel.winfo_reqheight()
+        x = button.winfo_rootx() - window.winfo_rootx() + (button.winfo_width() - width) // 2
+        x = max(8, min(x, window.winfo_width() - width - 8))
+        y = button.winfo_rooty() - window.winfo_rooty() - height - 8
+        if y < 8:       # no room above: below the button
+            y = button.winfo_rooty() - window.winfo_rooty() + button.winfo_height() + 8
+        scale = panel._get_widget_scaling()
+        panel.place(x=x / scale, y=y / scale)
+        panel.lift()
+        self.speed_panel = panel
+
+    def close_speed_panel(self):
+        panel, self.speed_panel = self.speed_panel, None
+        if panel is not None:
+            panel.destroy()
+
+    def close_speed_panel_on_click(self, event):
+        """A click anywhere outside the speed panel and its button closes the panel"""
+        panel = self.speed_panel
+        if panel is None:
+            return
+        widget = str(event.widget)
+        for inside in (panel, panel.button):
+            if widget == str(inside) or widget.startswith(f"{inside}."):
+                return
+        self.close_speed_panel()
 
     def schedule_playlist_fit(self):
         """Coalesce resize events into a single playlist height adjustment"""
@@ -6095,7 +6308,7 @@ class MusicPlayer(ctk.CTk):
         hint.place(relx=0.5, y=15, anchor="n")
         win.after(3000, lambda: hint.winfo_exists() and hint.destroy())
 
-        win.bind("<Escape>", lambda e: self.exit_viz_fullscreen())
+        win.bind("<Escape>", lambda e: self.close_speed_panel() if self.speed_panel else self.exit_viz_fullscreen())
         canvas.bind("<Double-Button-1>", lambda e: self.exit_viz_fullscreen())
         canvas.bind("<Button-3>", self.show_viz_menu)
         win.bind("<space>", lambda e: (self.toggle_play(), self.fs_show(), "break")[2])
@@ -6118,6 +6331,7 @@ class MusicPlayer(ctk.CTk):
         win = getattr(self, "viz_fullscreen_window", None)
         if win is None:
             return
+        self.close_speed_panel()
         self.fs_controls = None                  # stops the control bar's timer
         self.seeking = False
         self.viz_canvas = self.viz_canvas_normal
@@ -6180,13 +6394,18 @@ class MusicPlayer(ctk.CTk):
 
         # exit (right)
         restore = self.ctk_icon("restore")
-        exit_button = ctk.CTkButton(row, text=" Exit Full Screen" if restore else "Exit Full Screen", image=restore,
+        right = ctk.CTkFrame(row, fg_color="transparent")
+        right.grid(row=0, column=2, sticky="e")
+        exit_button = ctk.CTkButton(right, text=" Exit Full Screen" if restore else "Exit Full Screen", image=restore,
                                     compound="left", width=150, height=38, command=self.exit_viz_fullscreen)
-        exit_button.grid(row=0, column=2, sticky="e")
+        exit_button.pack(side="right")
+        speed = ctk.CTkButton(right, text=f"{self.wanted_speed:g}x", width=70, height=38,
+                              command=lambda: self.toggle_speed_panel(win, speed))
+        speed.pack(side="right", padx=(0, 10))
 
         fs = {"win": win, "canvas": canvas, "bar": bar, "start": start, "end": end, "slider": slider,
               "play": play, "volume": volume, "percent": percent, "dragging": False, "visible": False,
-              "last_move": time.monotonic(), "pointer": None, "playing": playing}
+              "last_move": time.monotonic(), "pointer": None, "playing": playing, "speed": speed}
         self.fs_controls = fs
         win.bind("<Motion>", self.fs_on_motion)
         win.bind("<ButtonPress>", lambda e: self.fs_show(), add="+")
@@ -6258,6 +6477,8 @@ class MusicPlayer(ctk.CTk):
             win = fs["win"]
             if not win.winfo_exists():
                 return
+            if self.speed_panel is not None:
+                fs["last_move"] = time.monotonic()    # keep the bar while choosing
             if fs["visible"]:
                 self.fs_refresh(fs)
                 if not fs["dragging"]:
@@ -6352,7 +6573,7 @@ class MusicPlayer(ctk.CTk):
             else:
                 # Update progress using elapsed time
                 if self.track_length > 0:
-                    elapsed = time.time() - self.track_start_time
+                    elapsed = self.play_position()
                     elapsed = min(elapsed, self.track_length)  # Cap at track length
 
                     progress = (elapsed / self.track_length) * 100
@@ -6957,7 +7178,7 @@ class MusicPlayer(ctk.CTk):
         if self.current_waveform_data is not None and len(self.current_waveform_data) > 0:
             # Calculate current position in the track
             if self.track_length > 0:
-                elapsed = time.time() - self.track_start_time
+                elapsed = self.play_position()
                 elapsed = max(0, min(elapsed, self.track_length))
 
                 # Calculate which portion of the waveform to show
@@ -7091,7 +7312,7 @@ class MusicPlayer(ctk.CTk):
             return noise
         rate = self.viz_audio_rate
         window = 440                                               # ~40 ms of sound
-        pos = int((time.time() - self.track_start_time) * rate)
+        pos = int(self.play_position() * rate)
         if pos < 0 or pos >= len(audio):
             return flat
         seg = audio[pos:pos + window + 256]
@@ -8650,6 +8871,11 @@ class MusicPlayer(ctk.CTk):
 
 
 def main():
+    # Nothing of the app opens until the license has been accepted (asked until it is, then never again)
+    if not license_agreement.check_and_show_license_acceptance(APP_DIRECTORY, APP_VERSION):
+        if SINGLE_INSTANCE:
+            SINGLE_INSTANCE.stop()
+        return
     app = MusicPlayer()
     app.mainloop()
 

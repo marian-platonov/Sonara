@@ -76,10 +76,30 @@ Sonara can be used like any media player. In Windows File Explorer, right-click 
 <tr><td>Repeat</td><td>Repeats the current track</td></tr>
 <tr><td>Progress bar</td><td>Shows the position in the track. Click or drag it to jump to another position</td></tr>
 <tr><td>Volume</td><td>Sets the volume of the player (0 - 100 %)</td></tr>
+<tr><td>Playback speed</td><td>Plays slower or faster, see <a href="#playback_speed">Playback speed</a></td></tr>
 </tbody>
 </table>
 
 When a track ends, the next one starts automatically if <i>Auto-advance to next track</i> is on in Settings.
+
+<h4 id="playback_speed">Playback speed</h4>
+Play a song or a video slower or faster, from <b>0.25x</b> to <b>3x</b>. The pitch stays the same, so voices do not sound higher or deeper. Click <b>Playback speed</b> next to the volume. In Full Screen, use the speed button left of <b>Exit Full Screen</b>.
+<center>
+<div class='click-zoom'>
+<label>
+<input type='checkbox' />
+<img src='images/playback_speed.png' width="430" alt="Playback speed panel" class="responsive">
+</label>
+</div>
+</center>
+<ul>
+<li>Choose one of the buttons (<b>1.0</b> is Normal), drag the slider, or use <b>&minus;</b> and <b>+</b> for steps of 0.05.</li>
+<li>Close the panel with <b>&#10005;</b>, a click outside it or <b>Esc</b>.</li>
+<li>Sonara first prepares a copy of the sound at the new speed. This usually takes a moment, and longer for a long film. The track keeps playing at the old speed meanwhile.</li>
+<li>The times and the progress bar always show the position in the original track.</li>
+<li>The speed is kept for the next tracks until you change it. Sonara always starts at Normal.</li>
+<li>A very long file cannot be played very slowly (for example a film over 90 minutes at 0.25x): a message asks you to choose a faster speed.</li>
+</ul>
 
 <h4 id="playlist">Playlist</h4>
 <ul>
@@ -133,7 +153,7 @@ The same list is shown in <a href="settings.html#keyboard_shortcuts">Settings</a
 <tr><td>Double-click</td><td>Play the song</td><td>Playlist</td></tr>
 <tr><td>Ctrl+Click / Shift+Click</td><td>Add a song to the selection / select a range</td><td>Playlist</td></tr>
 <tr><td>Ctrl+A</td><td>Select all songs</td><td>Player tab, except in a text box (there it selects the text)</td></tr>
-<tr><td>Esc</td><td>Deselect the selected songs</td><td>Player tab, except while typing in a text box</td></tr>
+<tr><td>Esc</td><td>Close the Playback speed panel if it is open, otherwise deselect the selected songs</td><td>Player tab, except while typing in a text box</td></tr>
 <tr><td>Delete</td><td>Remove the selected songs from the playlist</td><td>Player tab, except while typing in a text box</td></tr>
 <tr><td>Alt+R (or Alt+r) / Menu key</td><td>Open the playlist right-click menu</td><td>Playlist</td></tr>
 <tr><td>Double-click / Right-click</td><td>Open Full Screen / show a menu: Full Screen, Enlarge, Restore original size, Copy image to clipboard, Save Image As...</td><td>Visualization or video area</td></tr>
@@ -150,7 +170,7 @@ The visualization above the controls moves with the song. Choose another one in 
 <br><br>
 <b>Full Screen</b> expands the visualization (or the video) to the whole screen. Double-click the picture, click <b>Full Screen</b> or right-click it and choose <b>Full Screen</b>.
 <ul>
-<li><b>Controls in Full Screen:</b> a bar along the bottom has the time and a progress slider (click or drag to jump), previous, play / pause, stop, next, the volume and <b>Exit Full Screen</b>. When you do not move the mouse for 3 seconds the bar and the mouse pointer fade away; move the mouse and they come back. The bar stays while the mouse is over it.</li>
+<li><b>Controls in Full Screen:</b> a bar along the bottom has the time and a progress slider (click or drag to jump), previous, play / pause, stop, next, the volume, the <a href="#playback_speed">playback speed</a> and <b>Exit Full Screen</b>. When you do not move the mouse for 3 seconds the bar and the mouse pointer fade away; move the mouse and they come back. The bar stays while the mouse is over it.</li>
 <li><b>Keys in Full Screen:</b> <b>Space</b> play / pause, <b>Left</b> / <b>Right</b> jump 5 seconds back / forward, <b>Up</b> / <b>Down</b> volume, <b>Esc</b> or a double-click to return to the normal window. Right-click the picture for a menu with <b>Exit Full Screen</b>, <b>Play / Pause</b>, <b>Copy image to clipboard</b> and <b>Save Image As...</b>.</li>
 </ul>
 <b>Enlarge</b> (the button next to Full Screen, or right-click the picture and choose <b>Enlarge</b>) makes the visualization or video area taller inside the player window. Click <b>Restore size</b>, or right-click and choose <b>Restore original size</b>, to return it to the initial size.<br><br>To take a still of the picture, see <a href="#copy_save_image">Copy or save the picture</a>.
