@@ -1,8 +1,10 @@
-customtkinter>=5.2.0
+# Everything Sonara needs to run. To build Sonara.exe, install pyinstaller as well.
+customtkinter==6.0.0
 pygame-ce>=2.5.8
 numpy>=2.4.6
+scipy>=1.18.0
+pillow>=13.0.0
 mutagen>=1.48.1
 av>=19.1.0
-yt-dlp>=2024.1.0
-yt-dlp-ejs
-scipy>=1.11.0
+# "default" adds what yt-dlp needs for YouTube and other sites (yt-dlp-ejs, pycryptodomex, websockets, ...)
+yt-dlp[default]>=2026.12.12
